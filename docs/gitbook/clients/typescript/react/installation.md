@@ -13,7 +13,7 @@ icon: download
 | React                  | ^18     | Peer dependency         |
 | wagmi                  | ^2.0.0  | Peer dependency         |
 | viem                   | 2.x     | Peer dependency         |
-| seismic-viem           | >=1.1.1 | Seismic transport layer |
+| seismic-viem           | >=3.0.0 | Seismic transport layer |
 | @rainbow-me/rainbowkit | ^2.0.0  | Optional, for wallet UI |
 
 ## Install
