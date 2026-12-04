@@ -327,7 +327,7 @@ export async function estimateShieldedGas<
     gasPrice,
     gas: blockGasLimit,
     gasPayment: normalizeGasPayment(gasPayment),
-    to: metadata.legacyFields.to ?? undefined,
+    to: metadata.legacyFields.to ?? null,
     value: metadata.legacyFields.value,
     data: encryptedData,
     ...metadata.seismicElements,

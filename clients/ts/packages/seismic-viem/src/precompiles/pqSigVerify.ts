@@ -25,7 +25,7 @@ export const pqSigVerifyPrecompile: Precompile<PqSigVerifyParams, boolean> = {
   decodeResult: (result) => hexToBigInt(result) === 1n,
 }
 
-/** Verifies a post-quantum signature on-chain; malformed lengths revert. */
+/** Verifies a post-quantum signature on-chain; malformed lengths return false. */
 export const pqSigVerify = async (
   client: CallClient,
   args: PqSigVerifyParams

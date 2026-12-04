@@ -34,7 +34,7 @@ import {
   txKem,
   txSignatureScheme,
 } from '@sviem/crypto/pq.ts'
-import { TX_SIGNATURE_GAS } from '@sviem/tx/gas.ts'
+import { TX_SIGNATURE_GAS, shieldedWriteGas } from '@sviem/tx/gas.ts'
 import type { TxSeismicMetadata } from '@sviem/tx/metadata.ts'
 import { serializeSeismicTransaction } from '@sviem/tx/seismicTx.ts'
 import { signSeismicTxTypedData } from '@sviem/tx/signSeismicTypedData.ts'
@@ -366,4 +366,124 @@ test('direct Seismic signing matches the Rust EIP-712 digest', async () => {
     },
     { serializer: serializeSeismicTransaction }
   )
+})
+
+describe('PQ edge cases', () => {
+  test('leading-zero encryptionNonce matches across AAD, RLP, and EIP-712', async () => {
+    const { fields, metadata } = decode(vectors.shieldedWrite.raw)
+    const account = privateKeyToPqAccount(signer.seed)
+    const client = createWalletClient({
+      account,
+      transport: custom({
+        request: async () => {
+          throw new Error('unexpected RPC')
+        },
+      }),
+    })
+
+    for (const encryptionNonce of [
+      '0x000102030405060708090a0b' as Hex,
+      '0x000000000000000000000000' as Hex,
+    ]) {
+      const tx = {
+        type: 'seismic' as const,
+        ...metadata.legacyFields,
+        ...metadata.seismicElements,
+        encryptionNonce,
+        messageVersion: 2,
+        gasPrice: num(fields[2]),
+        gas: num(fields[3]),
+        data: fields[13],
+      }
+      const unsigned = serializeSeismicTransaction(tx)
+      const { signature } = await signSeismicTxTypedData(client, tx)
+      const raw = appendPqSignature(
+        unsigned,
+        signature.publicKey,
+        signature.signature
+      )
+      const parsed = parsePqSignedTransaction(raw)
+      expect(parsed.valid).toBe(true)
+      expect(parsed.from).toBe(account.address)
+
+      const meta: TxSeismicMetadata = {
+        ...metadata,
+        seismicElements: {
+          ...metadata.seismicElements,
+          encryptionNonce,
+        },
+      }
+      const aad = encodeSeismicMetadataAsAAD(meta)
+      const aes = new AesGcmCrypto(
+        deriveAesKey(vectors.shieldedWrite.sharedSecret.slice(2), AesKeyDomain.TxRequest)
+      )
+      const ct = await aes.encrypt('0x1234', encryptionNonce, aad)
+      expect(await aes.decrypt(ct, encryptionNonce, aad)).toBe('0x1234')
+    }
+  })
+
+  test('CREATE transaction (to: null) serializes and verifies under raw and EIP-712 signing', async () => {
+    const { fields, metadata } = decode(vectors.shieldedWrite.raw)
+    const account = privateKeyToPqAccount(signer.seed)
+    const client = createWalletClient({
+      account,
+      transport: custom({
+        request: async () => {
+          throw new Error('unexpected RPC')
+        },
+      }),
+    })
+
+    for (const messageVersion of [0, 2]) {
+      const tx = {
+        type: 'seismic' as const,
+        chainId: metadata.legacyFields.chainId,
+        nonce: metadata.legacyFields.nonce,
+        gasPrice: num(fields[2]),
+        gas: num(fields[3]),
+        to: null,
+        value: 0n,
+        data: fields[13],
+        ...metadata.seismicElements,
+        messageVersion,
+      }
+      const unsigned = serializeSeismicTransaction(tx)
+      const raw =
+        messageVersion >= 2
+          ? (() => {
+              throw new Error('handled below')
+            })
+          : await account.signTransaction(tx, {
+              serializer: serializeSeismicTransaction,
+            })
+      if (messageVersion >= 2) {
+        const { signature } = await signSeismicTxTypedData(client, tx)
+        const signed = appendPqSignature(
+          unsigned,
+          signature.publicKey,
+          signature.signature
+        )
+        const parsed = parsePqSignedTransaction(signed)
+        expect(parsed.valid).toBe(true)
+        expect(parsed.from).toBe(account.address)
+      } else {
+        const parsed = parsePqSignedTransaction(raw as Hex)
+        expect(parsed.valid).toBe(true)
+        expect(parsed.from).toBe(account.address)
+      }
+    }
+  })
+
+  test('shieldedWriteGas handles empty calldata and zero-heavy plaintext', () => {
+    // Empty plaintext encrypts to empty ciphertext: estimate passes through unchanged.
+    expect(shieldedWriteGas(105_176n, '0x', '0x', false)).toBe(105_176n)
+    // 100 zero plaintext bytes -> 116 nonzero ciphertext bytes: Prague floor dominates.
+    const plain = `0x${'00'.repeat(100)}` as Hex
+    const ct = `0x${'ff'.repeat(116)}` as Hex
+    const plainFloorEstimate = 21_000n + 10n * 100n + TX_SIGNATURE_GAS
+    const expectedWireFloor = 21_000n + 10n * (116n * 4n) + TX_SIGNATURE_GAS
+    expect(shieldedWriteGas(plainFloorEstimate, plain, ct, false)).toBe(
+      expectedWireFloor
+    )
+  })
 })
