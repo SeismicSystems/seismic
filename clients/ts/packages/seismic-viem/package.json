@@ -1,6 +1,6 @@
 {
   "name": "seismic-viem",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "description": "Typescript interface for Seismic",
   "type": "module",
   "main": "./dist/_cjs/index.js",
@@ -34,7 +34,9 @@
   "dependencies": {
     "@noble/hashes": "^1.7.0",
     "@noble/curves": "^1.8.0",
-    "@noble/ciphers": "^1.2.0"
+    "@noble/ciphers": "^1.2.0",
+    "@noble/post-quantum": "0.7.1",
+    "@scure/bip39": "1.5.4"
   },
   "peerDependencies": {
     "viem": "2.x"

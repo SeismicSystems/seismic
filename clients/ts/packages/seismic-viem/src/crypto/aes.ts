@@ -184,7 +184,7 @@ export const generateSharedKey = (inputs: AesInputKeys): string => {
 }
 
 /**
- * Domain-separation labels for AES keys derived from an ECDH shared secret.
+ * Domain-separation labels for AES keys derived from a shared secret.
  * HKDF info labels must match the Rust `AesKeyDomain` enum (in
  * seismic-crypto); keys from different domains are independent.
  */
@@ -208,8 +208,8 @@ const DOMAIN_HKDF_INFO: Record<AesKeyDomain, string> = {
 }
 
 /**
- * Derive a domain-separated AES-256 key from an ECDH shared secret using
- * HKDF-SHA256.
+ * Derive a domain-separated AES-256 key from a shared secret (the calldata KEM's
+ * or the ECDH precompile's) using HKDF-SHA256.
  */
 export const deriveAesKey = (
   sharedSecret: string,

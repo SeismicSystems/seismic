@@ -5,7 +5,7 @@
  * A plain viem `sendTransaction` caller supplies `to`, `value`, `data`, and
  * optionally `nonce` / gas fields. A Seismic tx additionally requires:
  *
- *  - the client's encryption pubkey + a fresh encryption nonce (for AEAD)
+ *  - the client's encapsulated key + a fresh encryption nonce (for AEAD)
  *  - a `recentBlockHash` + `expiresAtBlock` window (to bound replay)
  *  - a `messageVersion` selecting the signing path
  *  - a `signedRead` flag (true for signed eth_call, false for txs)
@@ -126,7 +126,7 @@ const inferTypedDataTx = (
  *  - `recentBlockHash` / `expiresAtBlock` — defaults to the latest block and
  *    `latest.number + blocksWindow` (default window: 100 blocks)
  *  - `messageVersion` — `TYPED_DATA_MESSAGE_VERSION` for json-rpc/local
- *    accounts (so wallets like MetaMask can sign via EIP-712), `0` otherwise
+ *    accounts (signed via EIP-712), `0` otherwise
  *
  * Any of the above can be forced via `SeismicSecurityParams` — mainly used
  * by tests that need deterministic metadata or callers that want explicit
@@ -208,7 +208,7 @@ export const buildTxSeismicMetadata = async <
       value,
     },
     seismicElements: {
-      encryptionPubkey: client.getEncryptionPublicKey(),
+      encapsulatedKey: client.getEncapsulatedKey(),
       encryptionNonce: encryptionNonce ?? randomEncryptionNonce(),
       messageVersion: useTypedDataTx ? TYPED_DATA_MESSAGE_VERSION : 0,
       recentBlockHash: blockParams.recentBlockHash,

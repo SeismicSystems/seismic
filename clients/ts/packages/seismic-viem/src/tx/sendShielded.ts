@@ -16,7 +16,7 @@ import {
   AccountNotFoundError,
   AccountTypeNotSupportedError,
 } from '@sviem/error/account.ts'
-import { seismicPoolGasMinimum } from '@sviem/tx/gas.ts'
+import { shieldedWriteGas } from '@sviem/tx/gas.ts'
 import type { GasPayment } from '@sviem/tx/gasPayment.ts'
 import { normalizeGasPayment } from '@sviem/tx/gasPayment.ts'
 import {
@@ -206,14 +206,12 @@ export async function sendShieldedTransaction<
             gasPrice: resolvedGasPrice,
             gasPayment,
           })
-          // RPC estimates decrypted execution; the pool checks encrypted input.
-          // Clamp against the actual write, whose bytes differ from the twin.
-          const minimum = seismicPoolGasMinimum(
+          return shieldedWriteGas(
+            estimate,
+            plaintextCalldata ?? '0x',
             encryptedCalldata,
-            to == null,
-            authorizationList?.length ?? 0
+            to == null
           )
-          return estimate > minimum ? estimate : minimum
         })())
 
       // Fill remaining fee fields via prepareTransactionRequest.
@@ -329,7 +327,7 @@ export async function estimateShieldedGas<
     gasPrice,
     gas: blockGasLimit,
     gasPayment: normalizeGasPayment(gasPayment),
-    to: metadata.legacyFields.to ?? undefined,
+    to: metadata.legacyFields.to ?? null,
     value: metadata.legacyFields.value,
     data: encryptedData,
     ...metadata.seismicElements,

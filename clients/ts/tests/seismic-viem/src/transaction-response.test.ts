@@ -2,8 +2,9 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import type { Address, Hex, RpcTransaction } from 'viem'
 import { createPublicClient, custom, formatTransaction, getAddress } from 'viem'
-import { privateKeyToAccount } from 'viem/accounts'
 
+import { ENCRYPTION_PK } from '@sviem-tests/constants.ts'
+import { privateKeyToPqAccount } from '@sviem/accounts/pqAccount.ts'
 import {
   createSeismicDevnet,
   localSeismicDevnet,
@@ -13,6 +14,7 @@ import {
   createShieldedPublicClient,
   createShieldedWalletClient,
 } from '@sviem/client.ts'
+import { TX_PUBLIC_KEY_LENGTH, TX_SIGNATURE_LENGTH } from '@sviem/crypto/pq.ts'
 import type { GasPayment } from '@sviem/tx/gasPayment.ts'
 import type { RpcSeismicTransaction } from '@sviem/tx/response.ts'
 import { seismicChainFormatters } from '@sviem/tx/seismicRpc.ts'
@@ -33,13 +35,11 @@ const fixture = JSON.parse(
       | 'transactionIndex'
       | 'hash'
       | 'from'
-      | 'r'
-      | 's'
-      | 'v'
-      | 'yParity'
-    >
+      | 'encapsulatedKey'
+      | 'publicKey'
+      | 'signature'
+    > & { encryptionPubkey: string }
     txHash: Hex
-    signature: { r: Hex; s: Hex; yParity: Hex }
   }[]
 }
 const blockHash: Hex = `0x${'ab'.repeat(32)}`
@@ -48,9 +48,13 @@ const sender: Address = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266'
 function rawTransaction(
   vector: (typeof fixture.vectors)[number]
 ): RpcSeismicTransaction {
+  // The frozen fixture predates the encryptionPubkey → encapsulatedKey rename.
+  const { encryptionPubkey, ...tx } = vector.tx
   return {
-    ...vector.tx,
-    ...vector.signature,
+    ...tx,
+    encapsulatedKey: `0x${encryptionPubkey}`,
+    publicKey: `0x${'11'.repeat(TX_PUBLIC_KEY_LENGTH)}`,
+    signature: `0x${'22'.repeat(TX_SIGNATURE_LENGTH)}`,
     type: '0x4A',
     to: vector.tx.to ?? null,
     blockHash,
@@ -58,7 +62,6 @@ function rawTransaction(
     transactionIndex: '0x0',
     hash: vector.txHash,
     from: sender,
-    v: vector.signature.yParity,
   }
 }
 
@@ -66,7 +69,7 @@ function transportFor(raw: RpcSeismicTransaction | RpcTransaction) {
   return custom({
     request: async ({ method, params }) => {
       if (method === 'seismic_getTeePublicKey') {
-        return `0x${fixture.vectors[0].tx.encryptionPubkey}`
+        return ENCRYPTION_PK
       }
       if (
         method === 'eth_getTransactionByHash' ||
@@ -130,14 +133,13 @@ describe('existing transaction lookup and block response surfaces', () => {
             expect(tx.gas).toBe(BigInt(raw.gas))
             expect(tx.gasPrice).toBe(BigInt(raw.gasPrice))
             expect(tx.input).toBe(raw.input)
-            expect(tx.encryptionPubkey).toBe(
-              `0x${raw.encryptionPubkey.replace(/^0x/, '')}`
-            )
+            expect(tx.encapsulatedKey).toBe(raw.encapsulatedKey)
             expect(tx.encryptionNonce).toBe(BigInt(raw.encryptionNonce))
             expect(tx.messageVersion).toBe(Number(raw.messageVersion))
             expect(tx.expiresAtBlock).toBe(BigInt(raw.expiresAtBlock))
             expect(tx.signedRead).toBe(raw.signedRead)
-            expect(tx.yParity).toBe(Number(raw.yParity))
+            expect(tx.publicKey).toBe(raw.publicKey)
+            expect(tx.signature).toBe(raw.signature)
             expect(
               (tx.authorizationList ?? []).map((auth) => ({
                 chainId: auth.chainId,
@@ -252,8 +254,7 @@ describe('existing transaction lookup and block response surfaces', () => {
         const wallet = await createShieldedWalletClient({
           chain,
           transport: transportFor(raw),
-          account: privateKeyToAccount(fixture.privateKey),
-          encryptionSk: fixture.privateKey,
+          account: privateKeyToPqAccount(fixture.privateKey),
         })
         const tx = await wallet.getTransaction({ hash: raw.hash })
         if (tx.type !== 'seismic') throw new Error('Missing Seismic type')
@@ -292,30 +293,28 @@ describe('existing transaction lookup and block response surfaces', () => {
     )
   })
 
-  test('token addresses and prefixed public keys are normalized', async () => {
+  test('token addresses are normalized', async () => {
     const raw = rawTransaction(fixture.vectors[0])
     const address = sender.toLowerCase() as Address
     const tx = await createPublicClient({
       chain: localSeismicDevnet,
       transport: transportFor({
         ...raw,
-        encryptionPubkey: `0x${raw.encryptionPubkey}`,
         gasPayment: { type: 'token' as const, token: address },
       }),
     }).getTransaction({ hash: raw.hash })
     if (tx.type !== 'seismic') throw new Error('Missing Seismic type')
-    expect(tx.encryptionPubkey).toBe(`0x${raw.encryptionPubkey}`)
     expect(tx.gasPayment).toEqual({ type: 'token', token: getAddress(address) })
   })
 
   for (const type of ['0x4a', '0x4A'] as const) {
-    test(`${type} responses derive missing yParity from v`, () => {
+    test(`${type} responses carry a public key and signature, not v/r/s`, () => {
       const raw = { ...rawTransaction(fixture.vectors[0]), type }
-      delete raw.yParity
       const tx = seismicChainFormatters.transaction.format(raw)
       if (tx.type !== 'seismic') throw new Error('Missing Seismic type')
       expect(tx.typeHex).toBe(type)
-      expect(tx.yParity).toBe(Number(raw.v))
+      expect(tx.publicKey).toBe(raw.publicKey)
+      expect(tx.signature).toBe(raw.signature)
     })
   }
 

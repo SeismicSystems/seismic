@@ -17,13 +17,12 @@ npm install seismic-viem viem
 
 ```typescript
 import { http } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
-import { createShieldedWalletClient, seismicTestnet } from "seismic-viem";
+import { createShieldedWalletClient, privateKeyToPqAccount, seismicTestnet } from "seismic-viem";
 
 const client = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToAccount("0x..."),
+  account: privateKeyToPqAccount("0x..."),
 });
 
 // Smart write — auto-detects shielded params, encrypts only when needed
@@ -59,7 +58,7 @@ seismic-viem
 │   ├── sanvil                       — local dev (chain ID 31337)
 │   └── createSeismicDevnet          — custom chain factory
 ├── Encryption
-│   ├── getEncryption                — ECDH key exchange → AES key
+│   ├── getEncryption                — ML-KEM encapsulation → AES key
 │   └── AesGcmCrypto                 — encrypt/decrypt calldata
 └── Precompiles
     ├── rng                          — random number generation
@@ -98,7 +97,7 @@ seismic-viem
 | Section                 | Description                                                     |
 | ----------------------- | --------------------------------------------------------------- |
 | **[Chains](chains.md)** | `seismicTestnet`, `sanvil`, `createSeismicDevnet` chain configs |
-| **Encryption**          | ECDH key exchange, AES-GCM calldata encryption                  |
+| **Encryption**          | ML-KEM key encapsulation, AES-GCM calldata encryption           |
 | **Precompiles**         | RNG, ECDH, AES-GCM, HKDF, secp256k1 signing precompile bindings |
 
 ## Features
@@ -110,7 +109,7 @@ seismic-viem
 - **Contract Abstraction** -- `getShieldedContract` provides `.read`, `.write` (smart), `.sread`, `.swrite` (force shielded), `.tread`, `.twrite` (force transparent), and `.dwrite` methods
 - **Automatic Encryption Pipeline** -- Calldata encryption handled transparently in the client layer
 - **Type 0x4A Transactions** -- Native support for Seismic transaction type with custom chain formatters
-- **Precompile Bindings** -- TypeScript wrappers for all Seismic precompiles (RNG, ECDH, AES-GCM, HKDF, secp256k1)
+- **Precompile Bindings** -- TypeScript wrappers for all Seismic precompiles (RNG, ECDH, AES-GCM, HKDF, secp256k1, ML-DSA-65 verification)
 - **Chain Configs** -- Pre-configured chain definitions for testnet, local dev, and custom devnets
 - **Full viem Compatibility** -- All standard viem client methods work unchanged
 

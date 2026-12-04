@@ -20,13 +20,18 @@ export type SeismicTransaction<
   quantity = bigint,
   index = number,
   isPending extends boolean = boolean,
-> = TransactionBase<quantity, index, isPending> & {
+> = Omit<
+  TransactionBase<quantity, index, isPending>,
+  'r' | 's' | 'v' | 'yParity'
+> & {
   type: 'seismic'
   typeHex: '0x4a' | '0x4A'
   chainId: index
   gasPrice: quantity
   gasPayment: GasPayment
-  encryptionPubkey: Hex
+  encapsulatedKey: Hex
+  publicKey: Hex
+  signature: Hex
   encryptionNonce: quantity
   messageVersion: index
   recentBlockHash: Hash
@@ -40,14 +45,12 @@ export type SeismicTransactionResponse =
   | SeismicTransaction
   | (Transaction & { gasPayment?: undefined })
 
-/** JSON-RPC quantities stay hex; secp256k1's public-key serde omits the prefix. */
+/** JSON-RPC quantities stay hex. */
 export type RpcSeismicTransaction = Omit<
   SeismicTransaction<Hex, Hex>,
-  'type' | 'typeHex' | 'encryptionPubkey' | 'authorizationList' | 'yParity'
+  'type' | 'typeHex' | 'authorizationList'
 > & {
   type: '0x4a' | '0x4A'
-  encryptionPubkey: string
-  yParity?: Hex
   authorizationList?: RpcTransaction['authorizationList']
 }
 
@@ -74,18 +77,16 @@ export const formatSeismicTransactionResponse = (
   if (transaction.gasPayment === undefined) {
     throw new Error('Missing gasPayment in Seismic transaction response')
   }
-  if (formatted.yParity === undefined) {
-    throw new Error('Missing signature parity in Seismic transaction response')
-  }
   return {
     ...formatted,
     type: 'seismic',
     typeHex: transaction.type,
     chainId: Number(transaction.chainId),
     gasPrice: BigInt(transaction.gasPrice),
-    yParity: formatted.yParity,
     gasPayment: normalizeGasPayment(transaction.gasPayment),
-    encryptionPubkey: `0x${transaction.encryptionPubkey.replace(/^0x/, '')}`,
+    encapsulatedKey: transaction.encapsulatedKey,
+    publicKey: transaction.publicKey,
+    signature: transaction.signature,
     encryptionNonce: BigInt(transaction.encryptionNonce),
     messageVersion: Number(transaction.messageVersion),
     recentBlockHash: transaction.recentBlockHash,

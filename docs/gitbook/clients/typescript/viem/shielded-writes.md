@@ -106,7 +106,7 @@ When you call `shieldedWriteContract` (or `contract.swrite.functionName`), the S
 
 1. **ABI-encode** the function call into plaintext calldata
 2. **Build Seismic metadata** -- encryption nonce, recent block hash, expiry block
-3. **Encrypt calldata** with AES-GCM using a shared key derived via ECDH between your ephemeral keypair and the node's TEE public key
+3. **Encrypt calldata** with AES-GCM using a shared key derived via ML-KEM encapsulation to the node's TEE encapsulation key
 4. **Construct a type `0x4A` transaction** with the encrypted calldata and Seismic-specific fields
 5. **Sign and broadcast** the transaction
 
@@ -164,5 +164,5 @@ The default 100-block window, random nonce, and latest block hash are appropriat
 
 - [Contract Instance](contract-instance.md) -- `getShieldedContract` with `.write` and `.dwrite` namespaces
 - [Signed Reads](signed-reads.md) -- Authenticated reads that also use the encryption pipeline
-- [Encryption](encryption.md) -- ECDH key exchange and AES-GCM details
+- [Encryption](encryption.md) -- ML-KEM key encapsulation and AES-GCM details
 - [Shielded Wallet Client](shielded-wallet-client.md) -- Creating the client used for shielded writes
