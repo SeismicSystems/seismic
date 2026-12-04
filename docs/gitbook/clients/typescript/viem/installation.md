@@ -60,14 +60,16 @@ bun add seismic-viem viem
 
 The following cryptographic libraries are bundled internally and do **not** need to be installed separately:
 
-| Package          | Purpose                                     |
-| ---------------- | ------------------------------------------- |
-| `@noble/hashes`  | SHA-256, HKDF, and other hash functions     |
-| `@noble/curves`  | Elliptic curve operations (secp256k1, ECDH) |
-| `@noble/ciphers` | AES-GCM encryption and decryption           |
+| Package               | Purpose                                        |
+| --------------------- | ---------------------------------------------- |
+| `@noble/hashes`       | SHA-256, HKDF, and other hash functions        |
+| `@noble/curves`       | Elliptic curve operations (secp256k1, ECDH)    |
+| `@noble/ciphers`      | AES-GCM encryption and decryption              |
+| `@noble/post-quantum` | ML-KEM-768 encapsulation and ML-DSA-65 signing |
+| `@scure/bip39`        | Mnemonic-to-seed for `mnemonicToPqAccount`     |
 
 {% hint style="info" %}
-The `@noble/*` packages handle all client-side cryptographic operations including ECDH key exchange with the TEE and AES-GCM calldata encryption. They are bundled as direct dependencies of seismic-viem, so you never need to install or import them yourself.
+The `@noble/*` and `@scure/*` packages handle all client-side cryptographic operations including ML-KEM key encapsulation with the TEE and AES-GCM calldata encryption. They are bundled as direct dependencies of seismic-viem, so you never need to install or import them yourself.
 {% endhint %}
 
 ## Module Format
@@ -96,13 +98,12 @@ Create `index.ts`:
 
 ```typescript
 import { http } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
-import { createShieldedWalletClient, seismicTestnet } from "seismic-viem";
+import { createShieldedWalletClient, privateKeyToPqAccount, seismicTestnet } from "seismic-viem";
 
 const client = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToAccount("0x..."),
+  account: privateKeyToPqAccount("0x..."),
 });
 
 const blockNumber = await client.getBlockNumber();

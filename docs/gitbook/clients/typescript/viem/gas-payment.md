@@ -77,10 +77,11 @@ for (const transaction of block.transactions) {
 | -------------------------------------- | ---------------------------------------------------------------- |
 | `type` / `typeHex`                     | `'seismic'` / the original `'0x4a'` or `'0x4A'`                  |
 | `gasPayment`                           | Tagged `GasPayment`; Token addresses normalized to checksum form |
-| `encryptionPubkey` / `recentBlockHash` | Hex strings; public-key prefix normalized to `0x`                |
+| `encapsulatedKey` / `recentBlockHash`  | Hex strings                                                      |
 | `encryptionNonce` / `expiresAtBlock`   | `bigint`                                                         |
 | `messageVersion`                       | `number`                                                         |
 | `signedRead`                           | `boolean`                                                        |
+| `signatureScheme` / `publicKey` / `signature` (optional) | Present on ML-DSA-65 txs when `includePqSignatures: true` is passed (via `getTransactionWithPqSignature` / `getBlockWithPqSignatures`); omitted by default with `r`/`s`/`v`/`yParity` set to zero sentinels for Ethereum compatibility |
 
 Standard quantities, pending/null fields, and authorization entries follow Viem formatting. Ordinary Ethereum responses retain stock formatting and have no Seismic selector. Hash-only blocks remain arrays of hashes. A Seismic response missing the mandatory selector is rejected, not silently defaulted to Auto.
 
@@ -117,7 +118,7 @@ The standalone helper requires an explicit `tx.gas` and preserves it; it does **
 
 When `gas` is omitted on a shielded write, the SDK signs a separate read-only estimation twin, then sets the final transaction's gas limit to `max(execution estimate, encrypted-input admission minimum)`. The minimum is calculated from the **final write ciphertext**, not the separately encrypted estimation request.
 
-The current Seismic pool uses Prague intrinsic gas and the calldata gas floor, including applicable creation/initcode and authorization-list charges; Seismic ignores access-list charges. This bound is conservative on pre-Prague nodes. It prevents cheap plaintext executions from being rejected because their encrypted input has a higher admission minimum.
+The current Seismic pool uses Prague intrinsic gas and the calldata gas floor, including applicable creation/initcode and authorization-list charges; Seismic ignores access-list charges. For post-quantum (ML-DSA-65) accounts, both also include `TX_SIGNATURE_GAS` (84,176 gas, at 16 gas per byte of the public key and signature); classical ECDSA accounts pay `0` extra signature gas. This bound is conservative on pre-Prague nodes. It prevents cheap plaintext executions from being rejected because their encrypted input has a higher admission minimum.
 
 An explicit `gas` value is preserved, even if the node will reject it as too low. Raising the automatically selected limit can increase the upfront fee reserve, but does not itself charge the full limit. Signed calls and transparent transaction paths are unchanged.
 
