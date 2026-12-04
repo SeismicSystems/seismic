@@ -1,6 +1,11 @@
 import { expect } from 'bun:test'
 import type { GasPayment } from 'seismic-viem'
-import { createShieldedWalletClient, sanvil, signedCall } from 'seismic-viem'
+import {
+  createShieldedWalletClient,
+  privateKeyToPqAccount,
+  sanvil,
+  signedCall,
+} from 'seismic-viem'
 import type {
   Account,
   BlockTag,
@@ -10,11 +15,9 @@ import type {
   UnionOmit,
 } from 'viem'
 import { custom, fromRlp, hexToNumber, numberToHex, slice } from 'viem'
-import { privateKeyToAccount } from 'viem/accounts'
 
 import {
   ENCRYPTION_PK,
-  ENCRYPTION_SK,
   TEST_ACCOUNT_PRIVATE_KEY,
 } from '@sviem-tests/constants.ts'
 
@@ -27,7 +30,7 @@ export const testSignedCallBlockSelection = async (
 ) => {
   const resolvedNonce = 7
   const expectedNonce = nonce ?? resolvedNonce
-  const signer = privateKeyToAccount(TEST_ACCOUNT_PRIVATE_KEY)
+  const signer = privateKeyToPqAccount(TEST_ACCOUNT_PRIVATE_KEY)
   // The raw fallback needs a signer outside the local/json-rpc branches.
   // This minimal fixture exercises serialization, not smart-account support.
   const account: Account =
@@ -69,7 +72,6 @@ export const testSignedCallBlockSelection = async (
     account,
     chain: sanvil,
     transport,
-    encryptionSk: ENCRYPTION_SK,
     cacheTime: 0,
   })
 
@@ -79,7 +81,7 @@ export const testSignedCallBlockSelection = async (
       {
         to: signer.address,
         data: '0x12345678',
-        gas: 100_000n,
+        gas: 200_000n,
         gasPrice: 1n,
         nonce,
         gasPayment,

@@ -74,6 +74,8 @@ export {
   createShieldedWalletClient,
   getEncryption,
 } from '@sviem/client.ts'
+export { encryptionActions } from '@sviem/actions/encryption.ts'
+export type { EncryptionActions } from '@sviem/actions/encryption.ts'
 
 export {
   appendPqSignature,
@@ -90,6 +92,7 @@ export {
   txKem,
   txSignatureScheme,
 } from '@sviem/crypto/pq.ts'
+export { seismicPoolGasMinimum, TX_SIGNATURE_GAS } from '@sviem/tx/gas.ts'
 
 export type {
   ShieldedPublicClient,
