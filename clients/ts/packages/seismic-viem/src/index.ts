@@ -75,6 +75,22 @@ export {
   getEncryption,
 } from '@sviem/client.ts'
 
+export {
+  appendPqSignature,
+  mnemonicToPqAccount,
+  parsePqSignedTransaction,
+  pqHdPath,
+  privateKeyToPqAccount,
+  splitPqSignature,
+  toPqAccount,
+} from '@sviem/accounts/pqAccount.ts'
+export type { PqSigner } from '@sviem/accounts/pqAccount.ts'
+export {
+  addressFromPublicKey,
+  txKem,
+  txSignatureScheme,
+} from '@sviem/crypto/pq.ts'
+
 export type {
   ShieldedPublicClient,
   ShieldedWalletClient,
@@ -153,6 +169,11 @@ export {
   secp256k1SigPrecompile,
 } from '@sviem/precompiles/secp256k1.ts'
 export type { Secp256K1SigParams } from '@sviem/precompiles/secp256k1.ts'
+export {
+  pqSigVerify,
+  pqSigVerifyPrecompile,
+} from '@sviem/precompiles/pqSigVerify.ts'
+export type { PqSigVerifyParams } from '@sviem/precompiles/pqSigVerify.ts'
 
 export type { CallClient, Precompile } from '@sviem/precompiles/precompile.ts'
 export { DEPOSIT_CONTRACT_ADDRESS } from '@sviem/extensions/depositContract.ts'
