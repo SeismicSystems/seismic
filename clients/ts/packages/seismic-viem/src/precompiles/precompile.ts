@@ -1,14 +1,6 @@
-import { Address, CallParameters, CallReturnType, Hex, hexToBytes } from 'viem'
+import { Address, CallParameters, CallReturnType, Hex } from 'viem'
 
-// every call costs at least this much gas
-const BASE_TX_GAS_COST = 21_000n
-
-// calldata costs 4 gas per zero byte & 16 gas per non-zero byte
-const calldataGasCost = (data: Hex): bigint => {
-  const dataBytes = hexToBytes(data)
-  const nonZeroBytes = dataBytes.filter((b) => b !== 0).length
-  return 4n * BigInt(dataBytes.length) + 12n * BigInt(nonZeroBytes)
-}
+import { seismicPoolGasMinimum } from '@sviem/tx/gas.ts'
 
 export type Precompile<P, R> = {
   address: Address
@@ -33,8 +25,8 @@ export const callPrecompile = async <P, R>({
   args: P
 }): Promise<R> => {
   const data = precompile.encodeParams(args)
-  const gas =
-    BASE_TX_GAS_COST + calldataGasCost(data) + precompile.gasCost(args)
+  // intrinsic gas (or the calldata floor) plus the precompile's own cost
+  const gas = seismicPoolGasMinimum(data) + precompile.gasCost(args)
   const result = await client.call({
     data,
     gas,

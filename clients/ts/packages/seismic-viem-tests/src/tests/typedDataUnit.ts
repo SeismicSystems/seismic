@@ -1,14 +1,20 @@
 import { expect } from 'bun:test'
-import { encodeAuthorizationList, signSeismicTxTypedData } from 'seismic-viem'
+import {
+  encodeAuthorizationList,
+  privateKeyToPqAccount,
+  signSeismicTxTypedData,
+} from 'seismic-viem'
 import { createWalletClient, http, keccak256 } from 'viem'
-import { privateKeyToAccount } from 'viem/accounts'
+
+import {
+  ENCRYPTION_PK,
+  TEST_ACCOUNT_PRIVATE_KEY,
+} from '@sviem-tests/constants.ts'
 
 const EMPTY_AUTHORIZATION_LIST_HASH =
   '0x1dcc4de8dec75d7aab85b567b6ccd41ad312451b948a7413f0a142fd40d49347'
 
-const account = privateKeyToAccount(
-  '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'
-)
+const account = privateKeyToPqAccount(TEST_ACCOUNT_PRIVATE_KEY)
 
 type SeismicTypedDataView = {
   types: {
@@ -39,8 +45,7 @@ export const testTypedDataIncludesAuthorizationListHash = async () => {
     to: '0x1111111111111111111111111111111111111111',
     value: 0n,
     data: '0x',
-    encryptionPubkey:
-      '0x028e76821eb4d77fd30223ca971c49738eb5b5b71eabe93f96b348fdce788ae5a0',
+    encapsulatedKey: ENCRYPTION_PK,
     encryptionNonce: '0x46a2b6020bba77fcb1e676a6',
     messageVersion: 2,
     recentBlockHash:

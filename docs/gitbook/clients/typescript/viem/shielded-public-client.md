@@ -80,7 +80,7 @@ Ordinary `getBalance()` remains unchanged and returns a compatibility placeholde
 | Action                        | Return Type      | Description                                                            |
 | ----------------------------- | ---------------- | ---------------------------------------------------------------------- |
 | `getNativeBalance(params)` | `Promise<bigint>` | Actual public native balance via `eth_getAccountInfo` |
-| `getTeePublicKey()`           | `Promise<Hex>`   | Fetch the TEE's secp256k1 public key via `seismic_getTeePublicKey` RPC |
+| `getTeePublicKey()`           | `Promise<Hex>`   | Fetch the TEE's ML-KEM-768 encapsulation key (1,184 bytes) via `seismic_getTeePublicKey` RPC |
 | `getStorageAt()`              | --               | Throws error (not supported on Seismic)                                |
 | `publicRequest()`             | `Promise<any>`   | Raw RPC request to the node                                            |
 | `explorerUrl(opts)`           | `string \| null` | Generate a block explorer URL                                          |

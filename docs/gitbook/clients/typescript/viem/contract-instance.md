@@ -213,4 +213,4 @@ Without `as const`, the ABI is widened to `readonly AbiItem[]` and the contract 
 - [Shielded Writes](shielded-writes.md) -- Encryption lifecycle and `shieldedWriteContract`
 - [Signed Reads](signed-reads.md) -- Authenticated reads and `signedReadContract`
 - [Shielded Wallet Client](shielded-wallet-client.md) -- Creating the client passed to `getShieldedContract`
-- [Encryption](encryption.md) -- ECDH key exchange and AES-GCM calldata encryption
+- [Encryption](encryption.md) -- ML-KEM key encapsulation and AES-GCM calldata encryption

@@ -103,7 +103,9 @@ export async function sendTransparentTransaction<
     // unsigned estimation is not equivalent to the final authenticated tx.
     const request = await prepareTransactionRequest(client, {
       account,
-      accessList,
+      // The chain rejects legacy txs: with `gasPrice`, an access list makes
+      // viem pick EIP-2930 instead.
+      accessList: accessList ?? [],
       authorizationList,
       blobs,
       chain,

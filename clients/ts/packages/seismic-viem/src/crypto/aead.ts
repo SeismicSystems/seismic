@@ -11,7 +11,7 @@ export const encodeSeismicMetadataAsAAD = ({
   sender,
   legacyFields: { chainId, nonce, to, value },
   seismicElements: {
-    encryptionPubkey,
+    encapsulatedKey,
     encryptionNonce,
     messageVersion = 0,
     recentBlockHash,
@@ -26,7 +26,7 @@ export const encodeSeismicMetadataAsAAD = ({
     nonce === 0 ? '0x' : toHex(nonce),
     to ?? '0x',
     value === 0n ? '0x' : toHex(value),
-    encryptionPubkey,
+    encapsulatedKey,
     encryptionNonce === '0x00' || encryptionNonce === '0x0'
       ? '0x'
       : encryptionNonce,

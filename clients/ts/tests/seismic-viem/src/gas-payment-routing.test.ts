@@ -2,19 +2,19 @@ import { expect, spyOn, test } from 'bun:test'
 import {
   createShieldedWalletClient,
   getShieldedContract,
+  parsePqSignedTransaction,
+  privateKeyToPqAccount,
   sanvil,
 } from 'seismic-viem'
 import type { GasPayment, ShieldedWalletClient } from 'seismic-viem'
-import { custom, numberToHex } from 'viem'
+import { custom, numberToHex, serializeTransaction } from 'viem'
 import type { Hex } from 'viem'
-import { privateKeyToAccount } from 'viem/accounts'
 
 import {
   ENCRYPTION_PK,
-  ENCRYPTION_SK,
   TEST_ACCOUNT_PRIVATE_KEY,
 } from '@sviem-tests/constants.ts'
-import { seismicPoolGasMinimum } from '@sviem/tx/gas.ts'
+import { TX_SIGNATURE_GAS, seismicPoolGasMinimum } from '@sviem/tx/gas.ts'
 import { sendShieldedTransaction } from '@sviem/tx/sendShielded.ts'
 
 type ShieldedSendClient = Parameters<typeof sendShieldedTransaction>[0]
@@ -50,9 +50,8 @@ const choices: (GasPayment | undefined)[] = [
 async function setup(estimateGas = 21_000n) {
   const calls: { method: string; params?: readonly unknown[] }[] = []
   const client = await createShieldedWalletClient({
-    account: privateKeyToAccount(TEST_ACCOUNT_PRIVATE_KEY),
+    account: privateKeyToPqAccount(TEST_ACCOUNT_PRIVATE_KEY),
     chain: sanvil,
-    encryptionSk: ENCRYPTION_SK,
     cacheTime: 0,
     transport: custom(
       {
@@ -200,17 +199,17 @@ for (const gasPayment of choices.slice(2)) {
 test('ordinary Ethereum signed bytes are unchanged with omitted or explicit Auto', async () => {
   const { client, calls } = await setup()
   const request = {
-    type: 'legacy' as const,
+    type: 'eip2930' as const,
     to: address,
     nonce: 0,
-    gas: 21_000n,
+    gas: 21_000n + TX_SIGNATURE_GAS,
     gasPrice: 1n,
     value: 1n,
   }
-  const expected = await privateKeyToAccount(
-    TEST_ACCOUNT_PRIVATE_KEY
-  ).signTransaction({
+  // Signatures are randomized: compare what was signed.
+  const expected = serializeTransaction({
     ...request,
+    accessList: [],
     chainId: sanvil.id,
   })
   await client.sendTransaction({ ...request, chain: undefined })
@@ -223,7 +222,12 @@ test('ordinary Ethereum signed bytes are unchanged with omitted or explicit Auto
     ({ method }) => method === 'eth_sendRawTransaction'
   )
   expect(sends).toHaveLength(2)
-  expect(sends.map(({ params }) => params?.[0])).toEqual([expected, expected])
+  expect(
+    sends.map(({ params }) => parsePqSignedTransaction(params?.[0] as Hex))
+  ).toMatchObject([
+    { unsigned: expected, valid: true },
+    { unsigned: expected, valid: true },
+  ])
   expect(
     calls.filter(({ method }) => method === 'eth_estimateGas')
   ).toHaveLength(0)
@@ -242,7 +246,9 @@ const minimumCases: [Hex, boolean, number, bigint][] = [
 ]
 for (const [data, create, authorizations, expected] of minimumCases) {
   test(`Prague encrypted minimum ${expected}, create=${create}, auth=${authorizations}`, () => {
-    expect(seismicPoolGasMinimum(data, create, authorizations)).toBe(expected)
+    expect(seismicPoolGasMinimum(data, create, authorizations)).toBe(
+      expected + TX_SIGNATURE_GAS
+    )
   })
 }
 
@@ -271,7 +277,7 @@ const gasCases: [bigint, bigint | undefined, Hex, Hex, bigint][] = [
 for (const gasPayment of choices) {
   for (const [estimate, gas, write, twin, expected] of gasCases) {
     test(`write gas ${expected} from final ciphertext, estimate=${estimate}, explicit=${gas}, payment=${gasPayment?.type ?? 'omitted'}`, async () => {
-      const { client, calls } = await setup(estimate)
+      const { client, calls } = await setup(estimate + TX_SIGNATURE_GAS)
       const encrypt = spyOn(client, 'encrypt').mockImplementation(
         async (_data, metadata) =>
           metadata.seismicElements.signedRead ? twin : write
@@ -296,7 +302,11 @@ for (const gasPayment of choices) {
         expect(sends).toHaveLength(1)
         expect(sends[0].params?.[0]).toMatchObject({
           data: {
-            message: { gasLimit: expected, input: write, signedRead: false },
+            message: {
+              gasLimit: gas ?? expected + TX_SIGNATURE_GAS,
+              input: write,
+              signedRead: false,
+            },
           },
         })
         const estimates = calls.filter(

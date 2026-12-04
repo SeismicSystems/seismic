@@ -1,13 +1,8 @@
 import { beforeAll, describe, test } from 'bun:test'
 import { Chain } from 'viem'
-import { privateKeyToAccount } from 'viem/accounts'
 
 import { connectToNode } from '@sviem-tests/connect.ts'
-import {
-  ENCRYPTION_PK,
-  ENCRYPTION_SK,
-  TEST_ACCOUNT_PRIVATE_KEY,
-} from '@sviem-tests/constants.ts'
+import { TEST_ACCOUNT_PRIVATE_KEY } from '@sviem-tests/constants.ts'
 import { testAesKeygen } from '@sviem-tests/tests/aesKeygen.ts'
 import { testNativeBalanceOnNode } from '@sviem-tests/tests/balance.ts'
 import {
@@ -36,6 +31,7 @@ import {
   testEcdh,
   testHkdfHex,
   testHkdfString,
+  testPqSigVerify,
   testRng,
   testRngWithPers,
   testSecp256k1,
@@ -106,12 +102,13 @@ import {
   testWsPrecompileCall,
   testWsRngCall,
 } from '@sviem-tests/tests/wsExtended.ts'
+import { privateKeyToPqAccount } from '@sviem/accounts/pqAccount.ts'
 import { sanvil } from '@sviem/chain.ts'
 
 const TIMEOUT_MS = 60_000
 const CONTRACT_TIMEOUT_MS = 120_000
 
-const account = privateKeyToAccount(TEST_ACCOUNT_PRIVATE_KEY)
+const account = privateKeyToPqAccount(TEST_ACCOUNT_PRIVATE_KEY)
 
 let chain: Chain
 let url: string
@@ -324,8 +321,6 @@ describe('Seismic Transaction Encoding', async () => {
         chain,
         account,
         url,
-        encryptionSk: ENCRYPTION_SK,
-        encryptionPubkey: ENCRYPTION_PK,
       }),
     {
       timeout: TIMEOUT_MS,
@@ -404,6 +399,9 @@ describe('Seismic Precompiles', () => {
     timeout: TIMEOUT_MS,
   })
   test('secp256k1', async () => testSecp256k1({ chain, url }), {
+    timeout: TIMEOUT_MS,
+  })
+  test('PQ signature verify', async () => testPqSigVerify({ chain, url }), {
     timeout: TIMEOUT_MS,
   })
 })
@@ -687,8 +685,6 @@ describe('Typed Data', async () => {
         chain,
         account,
         url,
-        encryptionSk: ENCRYPTION_SK,
-        encryptionPubkey: ENCRYPTION_PK,
       }),
     { timeout: TIMEOUT_MS }
   )
@@ -700,8 +696,6 @@ describe('Typed Data', async () => {
         account,
         chain,
         url,
-        encryptionSk: ENCRYPTION_SK,
-        encryptionPubkey: ENCRYPTION_PK,
       }),
     { timeout: TIMEOUT_MS }
   )

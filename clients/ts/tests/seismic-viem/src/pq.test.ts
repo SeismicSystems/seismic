@@ -1,0 +1,289 @@
+import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import type { Address, Hex } from 'viem'
+import {
+  bytesToHex,
+  fromRlp,
+  hashMessage,
+  hexToBigInt,
+  hexToBytes,
+  keccak256,
+  sliceHex,
+} from 'viem'
+
+import {
+  mnemonicToPqAccount,
+  parsePqSignedTransaction,
+  pqHdPath,
+  privateKeyToPqAccount,
+  splitPqSignature,
+  toPqAccount,
+} from '@sviem/accounts/pqAccount.ts'
+import { encryptionActions } from '@sviem/actions/encryption.ts'
+import { getEncryption } from '@sviem/client.ts'
+import { encodeSeismicMetadataAsAAD } from '@sviem/crypto/aead.ts'
+import { AesGcmCrypto, AesKeyDomain, deriveAesKey } from '@sviem/crypto/aes.ts'
+import {
+  TX_PUBLIC_KEY_LENGTH,
+  TX_SIGNATURE_LENGTH,
+  txKem,
+  txSignatureScheme,
+} from '@sviem/crypto/pq.ts'
+import { TX_SIGNATURE_GAS } from '@sviem/tx/gas.ts'
+import type { TxSeismicMetadata } from '@sviem/tx/metadata.ts'
+import { serializeSeismicTransaction } from '@sviem/tx/seismicTx.ts'
+
+// Known-answer vectors produced by the Rust node stack (seismic-alloy).
+type Vector = {
+  raw: Hex
+  signingHash: Hex
+  txHash: Hex
+  sender: Address
+  encapsulatedKey: Hex
+  encapsulationRandomness: Hex
+  sharedSecret: Hex
+  aad: Hex
+  plaintextCalldata: Hex
+  encryptedResponse?: Hex
+  responsePlaintext?: Hex
+}
+const vectors = JSON.parse(
+  readFileSync(new URL('../fixtures/pq-vectors.json', import.meta.url), 'utf8')
+) as {
+  shieldedWrite: Vector
+  signedRead: Vector
+  signer: {
+    mnemonic: string
+    path: string
+    seed: Hex
+    publicKey: Hex
+    address: Address
+  }
+  tee: { seed: Hex; encapsulationKey: Hex }
+}
+const { signer, tee } = vectors
+
+const num = (field: Hex): bigint => (field === '0x' ? 0n : hexToBigInt(field))
+
+/** Decodes a vector's envelope into its 15 tx fields, public key and signature. */
+const decode = (raw: Hex) => {
+  expect(sliceHex(raw, 0, 1)).toBe('0x4a')
+  const items = fromRlp(sliceHex(raw, 1), 'hex') as (Hex | Hex[])[]
+  expect(items).toHaveLength(17)
+  const fields = items.slice(0, 15) as Hex[]
+  const [kind, token] = items[4] as Hex[]
+  const metadata: TxSeismicMetadata = {
+    sender: signer.address,
+    legacyFields: {
+      chainId: Number(num(fields[0])),
+      nonce: Number(num(fields[1])),
+      to: fields[5],
+      value: num(fields[6]),
+    },
+    seismicElements: {
+      encapsulatedKey: fields[7],
+      encryptionNonce: fields[8],
+      messageVersion: Number(num(fields[9])),
+      recentBlockHash: fields[10],
+      expiresAtBlock: num(fields[11]),
+      signedRead: fields[12] === '0x01',
+    },
+  }
+  return {
+    fields,
+    gasPayment: { kind, token },
+    publicKey: items[15] as Hex,
+    signature: items[16] as Hex,
+    metadata,
+  }
+}
+
+for (const name of ['shieldedWrite', 'signedRead'] as const) {
+  const vector = vectors[name]
+  describe(`PQ known-answer vector: ${name}`, () => {
+    const { fields, gasPayment, publicKey, signature, metadata } = decode(
+      vector.raw
+    )
+
+    test('envelope: type ‖ rlp([15 fields, public_key, signature])', () => {
+      expect(hexToBytes(publicKey)).toHaveLength(TX_PUBLIC_KEY_LENGTH)
+      expect(hexToBytes(signature)).toHaveLength(TX_SIGNATURE_LENGTH)
+      expect(publicKey).toBe(signer.publicKey)
+      expect(fields[7]).toBe(vector.encapsulatedKey)
+      expect(fields[14]).toEqual([] as unknown as Hex)
+      expect(keccak256(vector.raw)).toBe(vector.txHash)
+    })
+
+    test('signing hash, signature and sender', () => {
+      const parsed = parsePqSignedTransaction(vector.raw)
+      expect(keccak256(parsed.unsigned)).toBe(vector.signingHash)
+      expect(parsed.valid).toBe(true)
+      expect(parsed.from).toBe(vector.sender)
+      expect(
+        txSignatureScheme.verify(
+          hexToBytes(signature),
+          hexToBytes(vector.signingHash),
+          hexToBytes(signer.publicKey)
+        )
+      ).toBe(true)
+    })
+
+    test('the serializer and account rebuild the same unsigned tx', async () => {
+      expect(gasPayment).toEqual({ kind: '0x', token: '0x' })
+      const tx = {
+        type: 'seismic' as const,
+        chainId: metadata.legacyFields.chainId,
+        nonce: metadata.legacyFields.nonce,
+        gasPrice: num(fields[2]),
+        gas: num(fields[3]),
+        to: fields[5],
+        value: metadata.legacyFields.value,
+        data: fields[13],
+        ...metadata.seismicElements,
+      }
+      const unsigned = serializeSeismicTransaction(tx)
+      expect(keccak256(unsigned)).toBe(vector.signingHash)
+      // Signatures are randomized: re-sign, then verify rather than compare.
+      const account = mnemonicToPqAccount(signer.mnemonic)
+      const raw = await account.signTransaction(tx, {
+        serializer: serializeSeismicTransaction,
+      })
+      const parsed = parsePqSignedTransaction(raw)
+      expect(parsed.unsigned).toBe(unsigned)
+      expect(parsed.valid).toBe(true)
+      expect(parsed.from).toBe(vector.sender)
+    })
+
+    test('KEM: deterministic encapsulation and decapsulation', () => {
+      const { cipherText, sharedSecret } = txKem.encapsulate(
+        hexToBytes(tee.encapsulationKey),
+        hexToBytes(vector.encapsulationRandomness)
+      )
+      expect(bytesToHex(cipherText)).toBe(vector.encapsulatedKey)
+      expect(bytesToHex(sharedSecret)).toBe(vector.sharedSecret)
+      const teeKeys = txKem.keygen(hexToBytes(tee.seed))
+      expect(bytesToHex(teeKeys.publicKey)).toBe(tee.encapsulationKey)
+      expect(bytesToHex(txKem.decapsulate(cipherText, teeKeys.secretKey))).toBe(
+        vector.sharedSecret
+      )
+    })
+
+    const secret = vector.sharedSecret.slice(2)
+    const actions = encryptionActions(
+      deriveAesKey(secret, AesKeyDomain.TxRequest),
+      deriveAesKey(secret, AesKeyDomain.TxResponse),
+      vector.encapsulatedKey
+    )
+
+    test('calldata: AAD and AES-GCM under the shared secret', async () => {
+      const aad = encodeSeismicMetadataAsAAD(metadata)
+      expect(bytesToHex(aad)).toBe(vector.aad)
+      // The vectors use a short AEAD nonce, which `encrypt` (12-byte hex
+      // nonces only) does not take; pass it as a number instead.
+      const request = new AesGcmCrypto(actions.getEncryption())
+      expect(await request.decrypt(fields[13], num(fields[8]), aad)).toBe(
+        vector.plaintextCalldata
+      )
+      expect(
+        await request.encrypt(vector.plaintextCalldata, num(fields[8]), aad)
+      ).toBe(fields[13])
+    })
+
+    if (vector.encryptedResponse) {
+      test('signed-read response decrypts', async () => {
+        expect(await actions.decrypt(vector.encryptedResponse, metadata)).toBe(
+          vector.responsePlaintext!
+        )
+      })
+    }
+  })
+}
+
+describe('PQ accounts', () => {
+  test('HD derivation from the test mnemonic', () => {
+    expect(pqHdPath(0)).toBe(signer.path)
+    expect(mnemonicToPqAccount(signer.mnemonic).address).toBe(
+      '0xdac2eeA5223bdBAF674052f58B48504D8b4fdC03'
+    )
+    expect(
+      mnemonicToPqAccount(signer.mnemonic, { addressIndex: 1 }).address
+    ).toBe('0xd40b701eA97474dbB318e80152abC9f3497E9F5F')
+    const account = privateKeyToPqAccount(signer.seed)
+    expect(account.address).toBe(signer.address)
+    expect(account.publicKey).toBe(signer.publicKey)
+  })
+
+  test('messages are signed as public_key ‖ signature', async () => {
+    const account = privateKeyToPqAccount(signer.seed)
+    const { publicKey, signature } = splitPqSignature(
+      await account.signMessage({ message: 'hello' })
+    )
+    expect(publicKey).toBe(signer.publicKey)
+    expect(
+      txSignatureScheme.verify(
+        hexToBytes(signature),
+        hexToBytes(hashMessage('hello')),
+        hexToBytes(publicKey)
+      )
+    ).toBe(true)
+  })
+
+  test('only EIP-2930, EIP-1559 and Seismic txs are signed', async () => {
+    const account = privateKeyToPqAccount(signer.seed)
+    const base = {
+      chainId: 31337,
+      nonce: 0,
+      gas: 105_176n,
+      to: account.address,
+    }
+    for (const tx of [
+      { ...base, type: 'eip1559' as const, maxFeePerGas: 1n },
+      { ...base, type: 'eip2930' as const, gasPrice: 1n, accessList: [] },
+    ]) {
+      const parsed = parsePqSignedTransaction(await account.signTransaction(tx))
+      expect(parsed.valid).toBe(true)
+      expect(parsed.from).toBe(account.address)
+    }
+    await expect(
+      account.signTransaction({ ...base, type: 'legacy', gasPrice: 1n })
+    ).rejects.toThrow('cannot be post-quantum signed')
+  })
+
+  test('an external signer signs through the same account interface', async () => {
+    const keys = txSignatureScheme.keygen(hexToBytes(signer.seed))
+    const account = toPqAccount({
+      publicKey: signer.publicKey,
+      sign: async (digest) =>
+        bytesToHex(txSignatureScheme.sign(hexToBytes(digest), keys.secretKey)),
+    })
+    expect(account.address).toBe(signer.address)
+    const parsed = parsePqSignedTransaction(
+      await account.signTransaction({
+        type: 'eip1559',
+        chainId: 31337,
+        nonce: 0,
+        gas: 105_176n,
+        maxFeePerGas: 1n,
+        to: account.address,
+      })
+    )
+    expect(parsed.valid).toBe(true)
+    expect(parsed.from).toBe(signer.address)
+  })
+
+  test('the signature gas surcharge is 16 per byte of key and signature', () => {
+    expect(TX_SIGNATURE_GAS).toBe(84_176n)
+  })
+
+  test('getEncryption encapsulates to the TEE key', () => {
+    const { aesKey, responseAesKey, encapsulatedKey } = getEncryption(
+      tee.encapsulationKey
+    )
+    const teeKeys = txKem.keygen(hexToBytes(tee.seed))
+    const secret = bytesToHex(
+      txKem.decapsulate(hexToBytes(encapsulatedKey), teeKeys.secretKey)
+    ).slice(2)
+    expect(aesKey).toBe(deriveAesKey(secret, AesKeyDomain.TxRequest))
+    expect(responseAesKey).toBe(deriveAesKey(secret, AesKeyDomain.TxResponse))
+  })
+})

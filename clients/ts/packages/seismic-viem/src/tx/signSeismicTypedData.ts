@@ -2,8 +2,10 @@
  * EIP-712 typed-data signing path for Seismic transactions.
  *
  * The default local and JSON-RPC account paths both build this typed message.
- * Wallet accounts (MetaMask, WalletConnect, Ledger, Trezor, etc.) sign via
- * eth_signTypedData_v4; private-key accounts sign locally. The caller forwards
+ * Private-key accounts sign locally; wallet accounts sign via
+ * eth_signTypedData_v4. The signature must be post-quantum
+ * (`public_key ‖ signature`), so ECDSA-only wallets (MetaMask, WalletConnect,
+ * Ledger, Trezor, etc.) cannot use this path. The caller forwards
  * `{ typedData, signature }` to eth_sendRawTransaction / eth_call.
  *
  * Raw-signing fallbacks use the serializer instead. See tx/sendShielded.ts
@@ -18,11 +20,10 @@ import {
   Transport,
   TypedData,
   keccak256,
-  numberToHex,
-  parseSignature,
 } from 'viem'
 import { SignTypedDataParameters, signTypedData } from 'viem/actions'
 
+import { splitPqSignature } from '@sviem/accounts/pqAccount.ts'
 import {
   gasPaymentTypedData,
   normalizeGasPayment,
@@ -52,8 +53,8 @@ const seismicTxTypedData = <
   if (tx.chainId === undefined) {
     throw new Error('Seismic transactions require chainId argument')
   }
-  if (tx.encryptionPubkey === undefined) {
-    throw new Error('Seismic transactions require encryptionPubkey argument')
+  if (tx.encapsulatedKey === undefined) {
+    throw new Error('Seismic transactions require encapsulatedKey argument')
   }
   if (tx.encryptionNonce === undefined) {
     throw new Error('Seismic transactions require encryptionNonce argument')
@@ -78,7 +79,7 @@ const seismicTxTypedData = <
     isCreate,
     value: tx.value ? BigInt(tx.value) : 0n,
     input: tx.data ?? '0x',
-    encryptionPubkey: tx.encryptionPubkey,
+    encapsulatedKey: tx.encapsulatedKey,
     encryptionNonce: tx.encryptionNonce,
     messageVersion: TYPED_DATA_MESSAGE_VERSION,
     recentBlockHash: tx.recentBlockHash,
@@ -113,9 +114,8 @@ const seismicTxTypedData = <
         { name: 'to', type: 'address' },
         { name: 'isCreate', type: 'bool' },
         { name: 'value', type: 'uint256' },
-        // compressed secp256k1 public key (33 bytes)
         { name: 'input', type: 'bytes' },
-        { name: 'encryptionPubkey', type: 'bytes' },
+        { name: 'encapsulatedKey', type: 'bytes' },
         { name: 'encryptionNonce', type: 'uint96' },
         { name: 'messageVersion', type: 'uint8' },
         { name: 'recentBlockHash', type: 'bytes32' },
@@ -136,23 +136,22 @@ const seismicTxTypedData = <
   }
 }
 
-type PrimitiveSignature = {
-  r: Hex
-  s: Hex
-  yParity: Hex
+type PqSignature = {
+  publicKey: Hex
+  signature: Hex
 }
 
 /**
  * Builds the EIP-712 typed-data envelope for a Seismic tx and asks the
  * wallet to sign it via `eth_signTypedData_v4`.
  *
- * Returns both the typed-data payload and the parsed signature (`r`, `s`,
- * `yParity`). Callers forward the pair to the node as the tx's
+ * Returns both the typed-data payload and the split signature (`publicKey`,
+ * `signature`). Callers forward the pair to the node as the tx's
  * `serializedTransaction` — the node reconstructs the Seismic tx from the
- * typed data and recovers the sender from the signature.
+ * typed data and verifies the signature.
  *
  * Throws if the tx is missing any field required by the EIP-712 schema
- * (`chainId`, `encryptionPubkey`, `encryptionNonce`, `recentBlockHash`,
+ * (`chainId`, `encapsulatedKey`, `encryptionNonce`, `recentBlockHash`,
  * `expiresAtBlock`, `signedRead`) — `buildTxSeismicMetadata` fills these.
  */
 export const signSeismicTxTypedData = async <
@@ -166,18 +165,13 @@ export const signSeismicTxTypedData = async <
   tx: TransactionSerializableSeismic
 ): Promise<{
   typedData: SignTypedDataParameters<typedData, primaryType, TAccount>
-  signature: PrimitiveSignature
+  signature: PqSignature
 }> => {
   const typedData = seismicTxTypedData(tx)
   const encodedSignature = await signTypedData(client, typedData)
-  const { r, s, yParity } = parseSignature(encodedSignature)
   return {
     // @ts-ignore
     typedData,
-    signature: {
-      r,
-      s,
-      yParity: numberToHex(yParity),
-    },
+    signature: splitPqSignature(encodedSignature),
   }
 }
