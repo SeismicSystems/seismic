@@ -7,7 +7,7 @@
  *   - Explicit gas bypasses estimation.
  */
 import { expect } from 'bun:test'
-import { getShieldedContract } from 'seismic-viem'
+import { TX_SIGNATURE_GAS, getShieldedContract } from 'seismic-viem'
 import type { Account, Chain } from 'viem'
 import { hexToBytes } from 'viem'
 
@@ -68,8 +68,10 @@ export const testCheapWriteWithEstimatedGas = async ({
       (total, byte) => total + (byte === 0 ? 1n : 4n),
       0n
     )
-    expect(tx.gas).toBeGreaterThanOrEqual(21_000n + 10n * tokens)
-    expect(tx.gas).toBeLessThan(100_000n)
+    expect(tx.gas).toBeGreaterThanOrEqual(
+      21_000n + 10n * tokens + TX_SIGNATURE_GAS
+    )
+    expect(tx.gas).toBeLessThan(100_000n + TX_SIGNATURE_GAS)
   }
 }
 
@@ -108,7 +110,7 @@ export const testWriteUsesEstimatedGasNot30M = async ({
 
   const tx = await publicClient.getTransaction({ hash: txHash })
   expect(tx.gas).toBeLessThan(30_000_000n)
-  expect(tx.gas).toBeGreaterThan(21_000n)
+  expect(tx.gas).toBeGreaterThan(21_000n + TX_SIGNATURE_GAS)
 }
 
 export const testWriteWithExplicitGasSkipsEstimation = async ({

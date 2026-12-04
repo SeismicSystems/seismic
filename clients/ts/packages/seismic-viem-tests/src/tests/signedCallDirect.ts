@@ -1,5 +1,5 @@
 import { expect } from 'bun:test'
-import { getShieldedContract, sanvil } from 'seismic-viem'
+import { getShieldedContract } from 'seismic-viem'
 import type { Account, Chain } from 'viem'
 import { decodeFunctionResult, encodeFunctionData, parseEther } from 'viem'
 
@@ -178,7 +178,8 @@ export const testSignedCallWithExplicitNonce = async ({
     nonce,
   })
 
-  if (chain.id === sanvil.id) {
+  const version = await publicClient.request({ method: 'web3_clientVersion' })
+  if (/anvil/i.test(version)) {
     // Sanvil validates the nonce after authenticating the calldata.
     await expect(call).rejects.toThrow(/nonce too high/i)
     return

@@ -1,15 +1,18 @@
 import { expect } from 'bun:test'
-import { createShieldedWalletClient, sanvil, signedCall } from 'seismic-viem'
+import {
+  createShieldedWalletClient,
+  privateKeyToPqAccount,
+  sanvil,
+  signedCall,
+} from 'seismic-viem'
 import type { Hex } from 'viem'
 import { custom } from 'viem'
-import { privateKeyToAccount } from 'viem/accounts'
 
-const ACCOUNT_PK: Hex =
-  '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'
-const ENCRYPTION_SK: Hex =
-  '0xa30363336e1bb949185292a2a302de86e447d98f3a43d823c8c234d9e3e5ad77'
-const TEE_PK =
-  '0x028e76821eb4d77fd30223ca971c49738eb5b5b71eabe93f96b348fdce788ae5a0'
+import {
+  ENCRYPTION_PK,
+  TEST_ACCOUNT_PRIVATE_KEY,
+} from '@sviem-tests/constants.ts'
+
 const TARGET: Hex = '0xd3e8763675e4c425df46cc3b5c0f6cbdac396046'
 const BLOCK_HASH = `0x${'11'.repeat(32)}` as Hex
 
@@ -27,7 +30,7 @@ const mockTransport = (ethCallResult: Hex) =>
       seen.push(method)
       switch (method) {
         case 'seismic_getTeePublicKey':
-          return TEE_PK
+          return ENCRYPTION_PK
         case 'eth_chainId':
           return '0x7a69'
         case 'eth_blockNumber':
@@ -52,8 +55,7 @@ const makeClient = async (ethCallResult: Hex) =>
   await createShieldedWalletClient({
     chain: sanvil,
     transport: mockTransport(ethCallResult),
-    account: privateKeyToAccount(ACCOUNT_PK),
-    encryptionSk: ENCRYPTION_SK,
+    account: privateKeyToPqAccount(TEST_ACCOUNT_PRIVATE_KEY),
   })
 
 /**
