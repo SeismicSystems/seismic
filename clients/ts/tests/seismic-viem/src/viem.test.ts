@@ -1,13 +1,8 @@
-import { beforeAll, describe, test } from 'bun:test'
-import { Chain } from 'viem'
-import { privateKeyToAccount } from 'viem/accounts'
+import { beforeAll, describe, expect, test } from 'bun:test'
+import { type Chain, createPublicClient, http } from 'viem'
 
 import { connectToNode } from '@sviem-tests/connect.ts'
-import {
-  ENCRYPTION_PK,
-  ENCRYPTION_SK,
-  TEST_ACCOUNT_PRIVATE_KEY,
-} from '@sviem-tests/constants.ts'
+import { TEST_ACCOUNT_PRIVATE_KEY } from '@sviem-tests/constants.ts'
 import { testAesKeygen } from '@sviem-tests/tests/aesKeygen.ts'
 import { testNativeBalanceOnNode } from '@sviem-tests/tests/balance.ts'
 import {
@@ -36,6 +31,7 @@ import {
   testEcdh,
   testHkdfHex,
   testHkdfString,
+  testPqSigVerify,
   testRng,
   testRngWithPers,
   testSecp256k1,
@@ -106,12 +102,12 @@ import {
   testWsPrecompileCall,
   testWsRngCall,
 } from '@sviem-tests/tests/wsExtended.ts'
-import { sanvil } from '@sviem/chain.ts'
+import { privateKeyToPqAccount } from '@sviem/accounts/pqAccount.ts'
 
 const TIMEOUT_MS = 60_000
 const CONTRACT_TIMEOUT_MS = 120_000
 
-const account = privateKeyToAccount(TEST_ACCOUNT_PRIVATE_KEY)
+const account = privateKeyToPqAccount(TEST_ACCOUNT_PRIVATE_KEY)
 
 let chain: Chain
 let url: string
@@ -141,16 +137,21 @@ describe('Seismic Contract', async () => {
   test(
     'deploy & call contracts with seismic tx via JSON RPC',
     async () => {
-      if (chain.id !== sanvil.id) {
-        // only run this against anvil
-        return
-      }
       const jsonRpcAccount = {
-        type: 'json-rpc',
+        type: 'json-rpc' as const,
         address: account.address,
       }
-      // @ts-ignore
-      await testSeismicTx({ chain, url, account: jsonRpcAccount })
+      const version = await createPublicClient({
+        chain,
+        transport: http(url),
+      }).request({ method: 'web3_clientVersion' })
+      if (version.toLowerCase().includes('reth')) {
+        await expect(
+          testSeismicTx({ chain, url, account: jsonRpcAccount })
+        ).rejects.toThrow(/unknown account/i)
+      } else {
+        await testSeismicTx({ chain, url, account: jsonRpcAccount })
+      }
     },
     {
       timeout: CONTRACT_TIMEOUT_MS,
@@ -324,8 +325,6 @@ describe('Seismic Transaction Encoding', async () => {
         chain,
         account,
         url,
-        encryptionSk: ENCRYPTION_SK,
-        encryptionPubkey: ENCRYPTION_PK,
       }),
     {
       timeout: TIMEOUT_MS,
@@ -404,6 +403,9 @@ describe('Seismic Precompiles', () => {
     timeout: TIMEOUT_MS,
   })
   test('secp256k1', async () => testSecp256k1({ chain, url }), {
+    timeout: TIMEOUT_MS,
+  })
+  test('PQ signature verify', async () => testPqSigVerify({ chain, url }), {
     timeout: TIMEOUT_MS,
   })
 })
@@ -687,8 +689,6 @@ describe('Typed Data', async () => {
         chain,
         account,
         url,
-        encryptionSk: ENCRYPTION_SK,
-        encryptionPubkey: ENCRYPTION_PK,
       }),
     { timeout: TIMEOUT_MS }
   )
@@ -700,8 +700,6 @@ describe('Typed Data', async () => {
         account,
         chain,
         url,
-        encryptionSk: ENCRYPTION_SK,
-        encryptionPubkey: ENCRYPTION_PK,
       }),
     { timeout: TIMEOUT_MS }
   )

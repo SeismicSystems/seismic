@@ -25,12 +25,12 @@ export const SEISMIC_TX_TYPE = 74 // '0x4a'
 /**
  * The additional fields added to a Seismic transaction
  * @interface SeismicTxExtras
- * @property {Hex} [encryptionPubkey] - The public key used to encrypt the calldata. This uses AES encryption, where the user's keypair is combined with the network's keypair
+ * @property {Hex} [encapsulatedKey] - The KEM ciphertext encapsulating the calldata encryption secret to the network's key
  * @property {number} [messageVersion] - The version of the message being sent. Used for signing transactions via messages. Normal transactions use messageVersion = 0. Txs signed with EIP-712 use messageVersion = 2
  */
 type SeismicTxExtrasBlank = {
   gasPayment?: { type: 'auto' }
-  encryptionPubkey?: undefined
+  encapsulatedKey?: undefined
   encryptionNonce?: undefined
   messageVersion?: undefined
   recentBlockHash?: undefined
@@ -40,7 +40,7 @@ type SeismicTxExtrasBlank = {
 
 export type SeismicTxExtras = {
   gasPayment?: GasPayment
-  encryptionPubkey?: Hex | undefined
+  encapsulatedKey?: Hex | undefined
   encryptionNonce?: Hex | undefined
   messageVersion?: number | undefined
   recentBlockHash?: Hex | undefined
@@ -54,7 +54,7 @@ export type SeismicBlockParams = {
 }
 
 export type SeismicElements = {
-  encryptionPubkey: Hex
+  encapsulatedKey: Hex
   encryptionNonce: Hex
   messageVersion: number
   signedRead: boolean
@@ -138,7 +138,7 @@ export type TransactionSerializableSeismic =
       })
 
 export type TxSeismic = {
-  chainId?: number
+  chainId?: number | bigint
   nonce?: bigint
   gasPrice?: bigint
   gasLimit?: bigint
@@ -147,7 +147,7 @@ export type TxSeismic = {
   isCreate?: boolean
   value?: bigint
   input?: Hex
-  encryptionPubkey: Hex
+  encapsulatedKey: Hex
   encryptionNonce: Hex
   messageVersion: number
   recentBlockHash: Hex
@@ -198,7 +198,7 @@ export const serializeSeismicTransaction: SeismicTxSerializer = (
     to,
     data,
     value = 0n,
-    encryptionPubkey,
+    encapsulatedKey,
     encryptionNonce,
     messageVersion = 0,
     recentBlockHash,
@@ -222,8 +222,8 @@ export const serializeSeismicTransaction: SeismicTxSerializer = (
   if (to === undefined) {
     throw new Error('Seismic transactions require to')
   }
-  if (encryptionPubkey === undefined) {
-    throw new Error('Seismic transactions require encryptionPubkey')
+  if (encapsulatedKey === undefined) {
+    throw new Error('Seismic transactions require encapsulatedKey')
   }
   if (encryptionNonce === undefined) {
     throw new Error('Seismic transactions require encryptionNonce')
@@ -246,10 +246,8 @@ export const serializeSeismicTransaction: SeismicTxSerializer = (
     gasPaymentRlp(normalizeGasPayment(gasPayment)),
     to ?? '0x',
     value ? toHex(value) : '0x',
-    encryptionPubkey ?? '0x',
-    hexToBigInt(encryptionNonce) === 0n
-      ? '0x'
-      : toHex(hexToBigInt(encryptionNonce)),
+    encapsulatedKey ?? '0x',
+    nonceRlp(encryptionNonce),
     messageVersion === 0 ? '0x' : toHex(messageVersion),
     recentBlockHash,
     expiresAtBlock ? toHex(expiresAtBlock) : '0x',
