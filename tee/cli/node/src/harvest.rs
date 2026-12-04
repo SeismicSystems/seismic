@@ -97,7 +97,7 @@ impl HarvestTarget {
 }
 
 /// What a box served: the pubkeys in summit's keystore wire spelling, its
-/// candidate's `tx_io_pk@0` as compressed SEC1, all bare lowercase hex, and
+/// candidate's `tx_io_pk@0` as a KEM key, all bare lowercase hex, and
 /// the evidence, verbatim.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Quote {
@@ -189,7 +189,12 @@ pub async fn fetch_quote(
     };
     let node_public_key = key("node_public_key", 32)?;
     let consensus_public_key = key("consensus_public_key", 48)?;
-    let candidate_tx_io_public_key = key("candidate_tx_io_public_key", 33)?;
+    let candidate_tx_io_public_key = object
+        .get("candidate_tx_io_public_key")
+        .and_then(Value::as_str)
+        .filter(|s| seismic_tee_common::founding::is_key_hex(s))
+        .ok_or_else(|| FetchError::Malformed(format!("{url}: invalid candidate_tx_io_public_key")))?
+        .to_owned();
     let Some(evidence) = object.get("evidence").filter(|e| e.is_object()) else {
         return Err(FetchError::Malformed(format!(
             "{url}: response carries no evidence object"
