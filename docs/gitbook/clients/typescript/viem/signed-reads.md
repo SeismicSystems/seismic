@@ -125,10 +125,10 @@ When you call `signedReadContract` (or `contract.sread.functionName`), the SDK p
 
 1. **ABI-encode** the function call into plaintext calldata
 2. **Build Seismic metadata** with `signedRead: true`
-3. **Encrypt calldata** with AES-GCM using the shared key derived via ECDH
+3. **Encrypt calldata** with AES-GCM using the shared key derived via ML-KEM
 4. **Sign the transaction:**
    - For **local accounts** (private key): sign EIP-712 typed data locally, send the typed data + signature and block selector to `eth_call`
-   - For **JSON-RPC accounts** (MetaMask): sign EIP-712 typed data via `eth_signTypedData_v4`, send the typed data + signature and block selector to `eth_call`
+   - For **JSON-RPC accounts**: sign EIP-712 typed data via `eth_signTypedData_v4`, send the typed data + signature and block selector to `eth_call`. The wallet must return a post-quantum `public_key ‖ signature`; ECDSA-only wallets such as MetaMask cannot produce it
 5. **Decrypt the response** returned by the node
 6. **Decode the ABI output** into the expected return type
 
@@ -169,5 +169,5 @@ The smart `.read` namespace handles most cases correctly by inspecting the ABI. 
 
 - [Contract Instance](contract-instance.md) -- `getShieldedContract` with `.read` and `.tread` namespaces
 - [Shielded Writes](shielded-writes.md) -- Encrypted write transactions using the same pipeline
-- [Encryption](encryption.md) -- ECDH key exchange and AES-GCM details
+- [Encryption](encryption.md) -- ML-KEM key encapsulation and AES-GCM details
 - [Shielded Wallet Client](shielded-wallet-client.md) -- Creating the client used for signed reads
