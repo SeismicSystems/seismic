@@ -1,6 +1,7 @@
 import { Hex, toHex, toRlp } from 'viem'
 
 import { TxSeismicMetadata } from '@sviem/tx/metadata.ts'
+import { nonceRlp } from '@sviem/tx/seismicTx.ts'
 
 /**
  * Encodes transaction metadata as Additional Authenticated Data (AAD) for AEAD encryption
@@ -22,17 +23,15 @@ export const encodeSeismicMetadataAsAAD = ({
   // Encode all 11 fields as a single RLP list
   const fields: Hex[] = [
     sender,
-    toHex(chainId),
+    chainId ? toHex(chainId) : '0x',
     nonce === 0 ? '0x' : toHex(nonce),
     to ?? '0x',
     value === 0n ? '0x' : toHex(value),
     encapsulatedKey,
-    encryptionNonce === '0x00' || encryptionNonce === '0x0'
-      ? '0x'
-      : encryptionNonce,
+    nonceRlp(encryptionNonce),
     messageVersion === 0 ? '0x' : toHex(messageVersion),
     recentBlockHash,
-    toHex(expiresAtBlock),
+    expiresAtBlock ? toHex(expiresAtBlock) : '0x',
     signedRead ? '0x01' : '0x',
   ]
   return toRlp(fields as any, 'bytes')

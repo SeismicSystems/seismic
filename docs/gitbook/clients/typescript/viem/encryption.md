@@ -7,6 +7,8 @@ icon: lock
 
 seismic-viem handles encryption transparently when you call `writeContract()` or `signedCall()` on a `ShieldedWalletClient`. The client derives a shared AES key during construction and encrypts calldata on every shielded operation automatically. This page documents the underlying encryption pipeline for advanced use cases where you need direct access to the cryptographic primitives.
 
+The wallet client obtains the TEE key from its configured RPC endpoint. Use a trusted endpoint for confidential transactions. The client keeps the resulting shared secret for its lifetime. Recreate the client after the network rotates its TEE key so new requests use the current key.
+
 ## Encryption Flow
 
 Every shielded transaction follows this pipeline:

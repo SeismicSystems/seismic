@@ -19,11 +19,11 @@ export const TX_SIGNATURE_GAS =
  * estimate and must be calculated from the final write ciphertext, not its
  * separately encrypted signed-read estimation twin.
  */
-export function seismicPoolGasMinimum(
+function calldataGas(
   encryptedData: Hex,
   isCreate = false,
   authorizationCount = 0
-): bigint {
+) {
   const bytes = hexToBytes(encryptedData)
   let tokens = 0n
   for (const byte of bytes) tokens += byte === 0 ? 1n : 4n
@@ -33,5 +33,32 @@ export function seismicPoolGasMinimum(
     4n * tokens +
     25_000n * BigInt(authorizationCount)
   const floor = 21_000n + 10n * tokens
-  return (intrinsic > floor ? intrinsic : floor) + TX_SIGNATURE_GAS
+  return {
+    intrinsic: intrinsic + TX_SIGNATURE_GAS,
+    floor: floor + TX_SIGNATURE_GAS,
+  }
+}
+
+export function seismicPoolGasMinimum(
+  data: Hex,
+  create = false,
+  authorizations = 0
+): bigint {
+  const { intrinsic, floor } = calldataGas(data, create, authorizations)
+  return intrinsic > floor ? intrinsic : floor
+}
+
+/** The signed-read estimate uses plaintext. Reserve execution gas after charging wire bytes. */
+export function shieldedWriteGas(
+  estimate: bigint,
+  plaintext: Hex,
+  ciphertext: Hex,
+  create: boolean
+): bigint {
+  const plain = calldataGas(plaintext, create)
+  const wire = calldataGas(ciphertext, create)
+  const execution =
+    estimate +
+    (wire.intrinsic > plain.intrinsic ? wire.intrinsic - plain.intrinsic : 0n)
+  return execution > wire.floor ? execution : wire.floor
 }

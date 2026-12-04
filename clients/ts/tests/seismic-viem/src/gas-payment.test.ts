@@ -9,6 +9,7 @@ import {
   keccak256,
   slice,
   toHex,
+  trim,
   zeroAddress,
 } from 'viem'
 import type { Address, Hex, Signature } from 'viem'
@@ -19,7 +20,7 @@ import {
   privateKeyToPqAccount,
 } from '@sviem/accounts/pqAccount.ts'
 import { encodeSeismicMetadataAsAAD } from '@sviem/crypto/aead.ts'
-import { txSignatureScheme } from '@sviem/crypto/pq.ts'
+import { txKem, txSignatureScheme } from '@sviem/crypto/pq.ts'
 import {
   assertAutoGasPayment,
   normalizeGasPayment,
@@ -132,12 +133,19 @@ describe('Rust/TS gas-payment golden vectors', () => {
       let changedDigest: Hex
       // Post-quantum signatures are randomized: verify them, never compare.
       let pqSignature: { publicKey: Hex; signature: Hex } | undefined
-      const changed = {
+      // The historical fixture uses a classical key and can include ECDSA authorizations.
+      // Keep its serialization checks above; sign the same payment with current wire fields.
+      const pqTx = {
         ...tx,
+        encapsulatedKey: `0x${'a5'.repeat(txKem.lengths.cipherText!)}` as Hex,
+        authorizationList: [],
+      }
+      const changed = {
+        ...pqTx,
         gasPayment: choices[tx.gasPayment?.type === 'auto' ? 1 : 0],
       }
       if (Number(vector.tx.messageVersion) === 2) {
-        const signed = await signSeismicTxTypedData(client, tx)
+        const signed = await signSeismicTxTypedData(client, pqTx)
         // The frozen fixture predates the encryptionPubkey → encapsulatedKey
         // rename, which also changes the EIP-712 digest.
         expect(JSON.stringify(signed.typedData.types)).toBe(
@@ -155,16 +163,19 @@ describe('Rust/TS gas-payment golden vectors', () => {
             .typedData as Parameters<typeof hashTypedData>[0]
         )
       } else {
-        digest = keccak256(unsigned)
-        expect(digest).toBe(vector.signingHash)
-        const signing = signer.signTransaction(tx, {
+        expect(keccak256(unsigned)).toBe(vector.signingHash)
+        digest = keccak256(serializeSeismicTransaction(pqTx))
+        const signing = signer.signTransaction(pqTx, {
           serializer: serializeSeismicTransaction,
         })
         if (tx.authorizationList?.length) {
-          await expect(signing).rejects.toThrow('Authorization lists')
-        } else {
-          pqSignature = parsePqSignedTransaction(await signing)
+          await expect(
+            signer.signTransaction(tx, {
+              serializer: serializeSeismicTransaction,
+            })
+          ).rejects.toThrow('Authorization lists')
         }
+        pqSignature = parsePqSignedTransaction(await signing)
         changedDigest = keccak256(serializeSeismicTransaction(changed))
       }
       if (pqSignature) {
@@ -178,7 +189,7 @@ describe('Rust/TS gas-payment golden vectors', () => {
         expect(verify(digest)).toBe(true)
         expect(verify(changedDigest)).toBe(false)
       }
-      // AAD remains selector-free, and retains its fixed-width nonce encoding.
+      // AAD remains selector-free, and encodes the nonce as a canonical integer.
       const metadata = {
         sender: signer.address,
         legacyFields: {
@@ -207,7 +218,9 @@ describe('Rust/TS gas-payment golden vectors', () => {
       expect(aad).toEqual(changedAad)
       const decoded = fromRlp(toHex(aad), 'hex')
       expect(decoded).toHaveLength(11)
-      expect(decoded[6]).toBe(tx.encryptionNonce!)
+      expect(decoded[6]).toBe(
+        BigInt(tx.encryptionNonce!) ? trim(tx.encryptionNonce!) : '0x'
+      )
     })
   })
 })

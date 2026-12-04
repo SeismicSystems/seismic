@@ -263,13 +263,13 @@ const gasCases: [bigint, bigint | undefined, Hex, Hex, bigint][] = [
     `0x${'ff'.repeat(20)}`,
     21_770n,
   ],
-  [21_480n, undefined, `0x${'00'.repeat(20)}`, `0x${'ff'.repeat(20)}`, 21_480n],
+  [21_480n, undefined, `0x${'00'.repeat(20)}`, `0x${'ff'.repeat(20)}`, 21_496n],
   [
     100_000n,
     undefined,
     `0x${'ff'.repeat(20)}`,
     `0x${'00'.repeat(20)}`,
-    100_000n,
+    100_256n,
   ],
   // Preserve explicit gas, even below the minimum; never estimate it.
   [21_480n, 21_000n, `0x${'ff'.repeat(20)}`, `0x${'00'.repeat(20)}`, 21_000n],

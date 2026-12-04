@@ -24,6 +24,7 @@ import {
 import { SignTypedDataParameters, signTypedData } from 'viem/actions'
 
 import { splitPqSignature } from '@sviem/accounts/pqAccount.ts'
+import { txKem } from '@sviem/crypto/pq.ts'
 import {
   gasPaymentTypedData,
   normalizeGasPayment,
@@ -32,6 +33,7 @@ import {
   type TransactionSerializableSeismic,
   type TxSeismic,
   encodeAuthorizationList,
+  seismicTypedData,
 } from '@sviem/tx/seismicTx.ts'
 
 /**
@@ -56,6 +58,11 @@ const seismicTxTypedData = <
   if (tx.encapsulatedKey === undefined) {
     throw new Error('Seismic transactions require encapsulatedKey argument')
   }
+  if (tx.encapsulatedKey.length !== 2 + 2 * txKem.lengths.cipherText!) {
+    throw new Error('Invalid encapsulated key width')
+  }
+  if (tx.authorizationList?.length)
+    throw new Error('Authorization lists cannot be post-quantum signed')
   if (tx.encryptionNonce === undefined) {
     throw new Error('Seismic transactions require encryptionNonce argument')
   }
@@ -81,7 +88,10 @@ const seismicTxTypedData = <
     input: tx.data ?? '0x',
     encapsulatedKey: tx.encapsulatedKey,
     encryptionNonce: tx.encryptionNonce,
-    messageVersion: TYPED_DATA_MESSAGE_VERSION,
+    messageVersion:
+      (tx.messageVersion ?? 0) >= 2
+        ? tx.messageVersion!
+        : TYPED_DATA_MESSAGE_VERSION,
     recentBlockHash: tx.recentBlockHash,
     expiresAtBlock: tx.expiresAtBlock,
     signedRead: tx.signedRead,
@@ -92,48 +102,9 @@ const seismicTxTypedData = <
     ),
   }
 
+  // The wallet action exposes the caller's generic typed-data parameters.
   // @ts-ignore
-  return {
-    types: {
-      EIP712Domain: [
-        { name: 'name', type: 'string' },
-        { name: 'version', type: 'string' },
-        { name: 'chainId', type: 'uint256' },
-        { name: 'verifyingContract', type: 'address' },
-      ],
-      GasPayment: [
-        { name: 'kind', type: 'uint8' },
-        { name: 'token', type: 'address' },
-      ],
-      TxSeismic: [
-        { name: 'chainId', type: 'uint64' },
-        { name: 'nonce', type: 'uint64' },
-        { name: 'gasPrice', type: 'uint128' },
-        { name: 'gasLimit', type: 'uint64' },
-        { name: 'gasPayment', type: 'GasPayment' },
-        { name: 'to', type: 'address' },
-        { name: 'isCreate', type: 'bool' },
-        { name: 'value', type: 'uint256' },
-        { name: 'input', type: 'bytes' },
-        { name: 'encapsulatedKey', type: 'bytes' },
-        { name: 'encryptionNonce', type: 'uint96' },
-        { name: 'messageVersion', type: 'uint8' },
-        { name: 'recentBlockHash', type: 'bytes32' },
-        { name: 'expiresAtBlock', type: 'uint64' },
-        { name: 'signedRead', type: 'bool' },
-        { name: 'authorizationListHash', type: 'bytes32' },
-      ],
-    },
-    primaryType: 'TxSeismic',
-    domain: {
-      name: 'Seismic Transaction',
-      version: `${TYPED_DATA_MESSAGE_VERSION}`,
-      chainId: tx.chainId,
-      // no verifying contract since this happens in RPC
-      verifyingContract: '0x0000000000000000000000000000000000000000',
-    },
-    message,
-  }
+  return seismicTypedData(message)
 }
 
 type PqSignature = {

@@ -3,8 +3,15 @@ import {
   encodeAuthorizationList,
   privateKeyToPqAccount,
   signSeismicTxTypedData,
+  txKem,
 } from 'seismic-viem'
-import { createWalletClient, http, keccak256 } from 'viem'
+import {
+  bytesToHex,
+  createWalletClient,
+  hexToBytes,
+  http,
+  keccak256,
+} from 'viem'
 
 import {
   ENCRYPTION_PK,
@@ -45,7 +52,9 @@ export const testTypedDataIncludesAuthorizationListHash = async () => {
     to: '0x1111111111111111111111111111111111111111',
     value: 0n,
     data: '0x',
-    encapsulatedKey: ENCRYPTION_PK,
+    encapsulatedKey: bytesToHex(
+      txKem.encapsulate(hexToBytes(ENCRYPTION_PK)).cipherText
+    ),
     encryptionNonce: '0x46a2b6020bba77fcb1e676a6',
     messageVersion: 2,
     recentBlockHash:

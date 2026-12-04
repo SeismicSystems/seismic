@@ -1,5 +1,5 @@
-import { beforeAll, describe, test } from 'bun:test'
-import { Chain } from 'viem'
+import { beforeAll, describe, expect, test } from 'bun:test'
+import { type Chain, createPublicClient, http } from 'viem'
 
 import { connectToNode } from '@sviem-tests/connect.ts'
 import { TEST_ACCOUNT_PRIVATE_KEY } from '@sviem-tests/constants.ts'
@@ -103,7 +103,6 @@ import {
   testWsRngCall,
 } from '@sviem-tests/tests/wsExtended.ts'
 import { privateKeyToPqAccount } from '@sviem/accounts/pqAccount.ts'
-import { sanvil } from '@sviem/chain.ts'
 
 const TIMEOUT_MS = 60_000
 const CONTRACT_TIMEOUT_MS = 120_000
@@ -138,16 +137,21 @@ describe('Seismic Contract', async () => {
   test(
     'deploy & call contracts with seismic tx via JSON RPC',
     async () => {
-      if (chain.id !== sanvil.id) {
-        // only run this against anvil
-        return
-      }
       const jsonRpcAccount = {
-        type: 'json-rpc',
+        type: 'json-rpc' as const,
         address: account.address,
       }
-      // @ts-ignore
-      await testSeismicTx({ chain, url, account: jsonRpcAccount })
+      const version = await createPublicClient({
+        chain,
+        transport: http(url),
+      }).request({ method: 'web3_clientVersion' })
+      if (version.toLowerCase().includes('reth')) {
+        await expect(
+          testSeismicTx({ chain, url, account: jsonRpcAccount })
+        ).rejects.toThrow(/unknown account/i)
+      } else {
+        await testSeismicTx({ chain, url, account: jsonRpcAccount })
+      }
     },
     {
       timeout: CONTRACT_TIMEOUT_MS,

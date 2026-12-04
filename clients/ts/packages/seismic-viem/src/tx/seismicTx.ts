@@ -1,7 +1,7 @@
 // Canonical Seismic tx types and serialization. This module defines the
 // in-memory Seismic tx/request shape used across signed calls, shielded writes,
 // typed-data signing, and raw Seismic tx serialization.
-import { concatHex, hexToBigInt, toHex, toRlp } from 'viem'
+import { concatHex, hexToBigInt, toHex, toRlp, zeroAddress } from 'viem'
 import type {
   Address,
   Hex,
@@ -138,7 +138,7 @@ export type TransactionSerializableSeismic =
       })
 
 export type TxSeismic = {
-  chainId?: number
+  chainId?: number | bigint
   nonce?: bigint
   gasPrice?: bigint
   gasLimit?: bigint
@@ -247,9 +247,7 @@ export const serializeSeismicTransaction: SeismicTxSerializer = (
     to ?? '0x',
     value ? toHex(value) : '0x',
     encapsulatedKey ?? '0x',
-    hexToBigInt(encryptionNonce) === 0n
-      ? '0x'
-      : toHex(hexToBigInt(encryptionNonce)),
+    nonceRlp(encryptionNonce),
     messageVersion === 0 ? '0x' : toHex(messageVersion),
     recentBlockHash,
     expiresAtBlock ? toHex(expiresAtBlock) : '0x',
@@ -263,4 +261,60 @@ export const serializeSeismicTransaction: SeismicTxSerializer = (
 
   const rlpEncoded = toRlp(rlpArray as Parameters<typeof toRlp>[0])
   return concatHex([toHex(SEISMIC_TX_TYPE), rlpEncoded])
+}
+
+/** Canonical EIP-712 schema and domain shared by the JSON and RLP signing paths. */
+export const seismicTypedData = <
+  T extends { messageVersion: number; chainId?: bigint | number },
+>(
+  message: T
+) => {
+  return {
+    types: {
+      EIP712Domain: [
+        { name: 'name', type: 'string' },
+        { name: 'version', type: 'string' },
+        { name: 'chainId', type: 'uint256' },
+        { name: 'verifyingContract', type: 'address' },
+      ],
+      GasPayment: [
+        { name: 'kind', type: 'uint8' },
+        { name: 'token', type: 'address' },
+      ],
+      TxSeismic: [
+        { name: 'chainId', type: 'uint64' },
+        { name: 'nonce', type: 'uint64' },
+        { name: 'gasPrice', type: 'uint128' },
+        { name: 'gasLimit', type: 'uint64' },
+        { name: 'gasPayment', type: 'GasPayment' },
+        { name: 'to', type: 'address' },
+        { name: 'isCreate', type: 'bool' },
+        { name: 'value', type: 'uint256' },
+        { name: 'input', type: 'bytes' },
+        { name: 'encapsulatedKey', type: 'bytes' },
+        { name: 'encryptionNonce', type: 'uint96' },
+        { name: 'messageVersion', type: 'uint8' },
+        { name: 'recentBlockHash', type: 'bytes32' },
+        { name: 'expiresAtBlock', type: 'uint64' },
+        { name: 'signedRead', type: 'bool' },
+        { name: 'authorizationListHash', type: 'bytes32' },
+      ],
+    } as const,
+    primaryType: 'TxSeismic' as const,
+    domain: {
+      name: 'Seismic Transaction',
+      version: `${message.messageVersion}`,
+      chainId: message.chainId,
+      // no verifying contract since this happens in RPC
+      verifyingContract: zeroAddress,
+    },
+    message,
+  }
+}
+
+/** RLP encodes the uint96 nonce as a minimal unsigned integer. */
+export const nonceRlp = (nonce: Hex): Hex => {
+  const value = hexToBigInt(nonce)
+  if (value >= 1n << 96n) throw new Error('Encryption nonce exceeds uint96')
+  return value === 0n ? '0x' : toHex(value)
 }

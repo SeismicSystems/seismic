@@ -3,15 +3,20 @@ import { readFileSync } from 'node:fs'
 import type { Address, Hex } from 'viem'
 import {
   bytesToHex,
+  concatHex,
+  createWalletClient,
+  custom,
   fromRlp,
   hashMessage,
   hexToBigInt,
   hexToBytes,
   keccak256,
   sliceHex,
+  toRlp,
 } from 'viem'
 
 import {
+  appendPqSignature,
   mnemonicToPqAccount,
   parsePqSignedTransaction,
   pqHdPath,
@@ -32,6 +37,7 @@ import {
 import { TX_SIGNATURE_GAS } from '@sviem/tx/gas.ts'
 import type { TxSeismicMetadata } from '@sviem/tx/metadata.ts'
 import { serializeSeismicTransaction } from '@sviem/tx/seismicTx.ts'
+import { signSeismicTxTypedData } from '@sviem/tx/signSeismicTypedData.ts'
 
 // Known-answer vectors produced by the Rust node stack (seismic-alloy).
 type Vector = {
@@ -286,4 +292,78 @@ describe('PQ accounts', () => {
     expect(aesKey).toBe(deriveAesKey(secret, AesKeyDomain.TxRequest))
     expect(responseAesKey).toBe(deriveAesKey(secret, AesKeyDomain.TxResponse))
   })
+})
+
+for (const messageVersion of [2, 3]) {
+  test(`raw and typed PQ signing agree for message version ${messageVersion}`, async () => {
+    const { fields, metadata } = decode(vectors.shieldedWrite.raw)
+    const account = privateKeyToPqAccount(signer.seed)
+    const client = createWalletClient({
+      account,
+      transport: custom({
+        request: async () => {
+          throw new Error('unexpected RPC')
+        },
+      }),
+    })
+    const tx = {
+      type: 'seismic' as const,
+      ...metadata.legacyFields,
+      ...metadata.seismicElements,
+      messageVersion,
+      gasPrice: num(fields[2]),
+      gas: num(fields[3]),
+      data: fields[13],
+    }
+    const unsigned = serializeSeismicTransaction(tx)
+    const { signature } = await signSeismicTxTypedData(client, tx)
+    const raw = appendPqSignature(
+      unsigned,
+      signature.publicKey,
+      signature.signature
+    )
+    expect(parsePqSignedTransaction(raw).from).toBe(account.address)
+    const direct = await account.signTransaction(tx, {
+      serializer: serializeSeismicTransaction,
+    })
+    expect(parsePqSignedTransaction(direct).from).toBe(account.address)
+    const items = fromRlp(sliceHex(raw, 1), 'hex') as Hex[]
+    items[13] = '0x'
+    const invalid = parsePqSignedTransaction(concatHex(['0x4a', toRlp(items)]))
+    expect(invalid.valid).toBe(false)
+    expect(invalid.from).toBeUndefined()
+  })
+}
+
+// This digest is pinned independently in reth's test_typed_data_tx_hash.
+test('direct Seismic signing matches the Rust EIP-712 digest', async () => {
+  const account = toPqAccount({
+    publicKey: signer.publicKey,
+    sign: (digest) => {
+      expect(digest).toBe(
+        '0x0e4469e8c75fb46ab2db4fde955588b581de54e4153f04b34d7b7b1c749a4ff8'
+      )
+      return bytesToHex(new Uint8Array(TX_SIGNATURE_LENGTH))
+    },
+  })
+  await account.signTransaction(
+    {
+      type: 'seismic',
+      chainId: 5124,
+      nonce: 48,
+      gasPrice: 360000n,
+      gas: 169477n,
+      to: '0x3aB946eEC2553114040dE82D2e18798a51cf1e14',
+      value: 1000000000000000n,
+      data: '0x4e69e56c3bb999b8c98772ebb32aebcbd43b33e9e65a46333dfe6636f37f3009e93bad334235aec73bd54d11410e64eb2cab4da8',
+      encapsulatedKey: bytesToHex(new Uint8Array(txKem.lengths.cipherText!)),
+      encryptionNonce: '0x7da3a99bf0f90d56551d99ea',
+      messageVersion: 2,
+      recentBlockHash:
+        '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef',
+      expiresAtBlock: 1000000n,
+      signedRead: false,
+    },
+    { serializer: serializeSeismicTransaction }
+  )
 })
