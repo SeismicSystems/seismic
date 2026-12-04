@@ -4,6 +4,8 @@ import type { Address, Hex, RpcTransaction } from 'viem'
 import { createPublicClient, custom, formatTransaction, getAddress } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 
+import { ENCRYPTION_PK } from '@sviem-tests/constants.ts'
+import { privateKeyToPqAccount } from '@sviem/accounts/pqAccount.ts'
 import {
   createSeismicDevnet,
   localSeismicDevnet,
@@ -13,8 +15,13 @@ import {
   createShieldedPublicClient,
   createShieldedWalletClient,
 } from '@sviem/client.ts'
+import { TX_PUBLIC_KEY_LENGTH, TX_SIGNATURE_LENGTH } from '@sviem/crypto/pq.ts'
 import type { GasPayment } from '@sviem/tx/gasPayment.ts'
-import type { RpcSeismicTransaction } from '@sviem/tx/response.ts'
+import {
+  type RpcSeismicTransaction,
+  getBlockWithPqSignatures,
+  getTransactionWithPqSignature,
+} from '@sviem/tx/response.ts'
 import { seismicChainFormatters } from '@sviem/tx/seismicRpc.ts'
 
 const fixture = JSON.parse(
@@ -33,24 +40,36 @@ const fixture = JSON.parse(
       | 'transactionIndex'
       | 'hash'
       | 'from'
+      | 'encapsulatedKey'
+      | 'signatureScheme'
+      | 'publicKey'
+      | 'signature'
       | 'r'
       | 's'
       | 'v'
       | 'yParity'
-    >
+    > & { encryptionPubkey: string }
     txHash: Hex
     signature: { r: Hex; s: Hex; yParity: Hex }
   }[]
 }
 const blockHash: Hex = `0x${'ab'.repeat(32)}`
 const sender: Address = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266'
+const samplePqPublicKey = `0x${'11'.repeat(TX_PUBLIC_KEY_LENGTH)}` as Hex
+const samplePqSignature = `0x${'22'.repeat(TX_SIGNATURE_LENGTH)}` as Hex
 
-function rawTransaction(
+/** Default eth-compat ML-DSA-65 RPC response (sentinel r/s/v/yParity = 0x0, PQ bytes omitted). */
+function rawPqCompatTransaction(
   vector: (typeof fixture.vectors)[number]
 ): RpcSeismicTransaction {
+  const { encryptionPubkey, ...tx } = vector.tx
   return {
-    ...vector.tx,
-    ...vector.signature,
+    ...tx,
+    encapsulatedKey: `0x${encryptionPubkey}`,
+    r: '0x0',
+    s: '0x0',
+    v: '0x0',
+    yParity: '0x0',
     type: '0x4A',
     to: vector.tx.to ?? null,
     blockHash,
@@ -58,31 +77,73 @@ function rawTransaction(
     transactionIndex: '0x0',
     hash: vector.txHash,
     from: sender,
-    v: vector.signature.yParity,
   }
 }
 
-function transportFor(raw: RpcSeismicTransaction | RpcTransaction) {
+/** Opt-in (`includePqSignatures: true`) ML-DSA-65 RPC response. */
+function rawPqFullTransaction(
+  vector: (typeof fixture.vectors)[number]
+): RpcSeismicTransaction {
+  return {
+    ...rawPqCompatTransaction(vector),
+    signatureScheme: 'ml-dsa-65',
+    publicKey: samplePqPublicKey,
+    signature: samplePqSignature,
+  }
+}
+
+/** Classical ECDSA 0x4A RPC response. */
+function rawEcdsaTransaction(
+  vector: (typeof fixture.vectors)[number]
+): RpcSeismicTransaction {
+  const { encryptionPubkey, ...tx } = vector.tx
+  return {
+    ...tx,
+    encapsulatedKey: `0x${encryptionPubkey}`,
+    r: vector.signature.r,
+    s: vector.signature.s,
+    yParity: vector.signature.yParity,
+    v: vector.signature.yParity,
+    type: '0x4A',
+    to: vector.tx.to ?? null,
+    blockHash,
+    blockNumber: '0x1',
+    transactionIndex: '0x0',
+    hash: vector.txHash,
+    from: sender,
+  }
+}
+
+function transportFor(
+  raw: RpcSeismicTransaction | RpcTransaction,
+  pqFullRaw?: RpcSeismicTransaction | RpcTransaction
+) {
   return custom({
     request: async ({ method, params }) => {
       if (method === 'seismic_getTeePublicKey') {
-        return `0x${fixture.vectors[0].tx.encryptionPubkey}`
+        return ENCRYPTION_PK
       }
       if (
         method === 'eth_getTransactionByHash' ||
         method === 'eth_getTransactionByBlockHashAndIndex' ||
         method === 'eth_getTransactionByBlockNumberAndIndex'
       ) {
-        return structuredClone(raw)
+        const includePq =
+          method === 'eth_getTransactionByHash'
+            ? params?.[1] === true
+            : params?.[2] === true
+        return structuredClone(includePq && pqFullRaw ? pqFullRaw : raw)
       }
       if (
         method === 'eth_getBlockByHash' ||
         method === 'eth_getBlockByNumber'
       ) {
+        const includePq = params?.[2] === true
+        const txPayload = includePq && pqFullRaw ? pqFullRaw : raw
         return {
           hash: blockHash,
           number: '0x1',
-          transactions: params?.[1] ? [structuredClone(raw)] : [raw.hash],
+          transactions: params?.[1] ? [structuredClone(txPayload)] : [raw.hash],
         }
       }
       throw new Error(`Unexpected response fixture RPC: ${method}`)
@@ -99,7 +160,7 @@ const chains = [
 describe('existing transaction lookup and block response surfaces', () => {
   for (const [index, vector] of fixture.vectors.entries()) {
     test(`Rust vector ${index} (${vector.tx.gasPayment.type}): local/remote, ordinary/shielded clients`, async () => {
-      const raw = rawTransaction(vector)
+      const raw = rawPqCompatTransaction(vector)
       for (const chain of chains) {
         for (const client of [
           createPublicClient({ chain, transport: transportFor(raw) }),
@@ -130,14 +191,18 @@ describe('existing transaction lookup and block response surfaces', () => {
             expect(tx.gas).toBe(BigInt(raw.gas))
             expect(tx.gasPrice).toBe(BigInt(raw.gasPrice))
             expect(tx.input).toBe(raw.input)
-            expect(tx.encryptionPubkey).toBe(
-              `0x${raw.encryptionPubkey.replace(/^0x/, '')}`
-            )
+            expect(tx.encapsulatedKey).toBe(raw.encapsulatedKey)
             expect(tx.encryptionNonce).toBe(BigInt(raw.encryptionNonce))
             expect(tx.messageVersion).toBe(Number(raw.messageVersion))
             expect(tx.expiresAtBlock).toBe(BigInt(raw.expiresAtBlock))
             expect(tx.signedRead).toBe(raw.signedRead)
-            expect(tx.yParity).toBe(Number(raw.yParity))
+            expect(tx.r).toBe('0x0')
+            expect(tx.s).toBe('0x0')
+            expect(tx.v).toBe(0n)
+            expect(tx.yParity).toBe(0)
+            expect(tx.signatureScheme).toBeUndefined()
+            expect(tx.publicKey).toBeUndefined()
+            expect(tx.signature).toBeUndefined()
             expect(
               (tx.authorizationList ?? []).map((auth) => ({
                 chainId: auth.chainId,
@@ -160,8 +225,66 @@ describe('existing transaction lookup and block response surfaces', () => {
     })
   }
 
+  test('includePqSignatures helpers fetch ML-DSA-65 signatureScheme, publicKey, and signature alongside sentinel r/s/v/yParity', async () => {
+    const compat = rawPqCompatTransaction(fixture.vectors[0])
+    const full = rawPqFullTransaction(fixture.vectors[0])
+    const client = createShieldedPublicClient({
+      chain: localSeismicDevnet,
+      transport: transportFor(compat, full),
+    })
+
+    // Default lookup omits PQ signature fields (Ethereum-compatible).
+    const defaultTx = await client.getTransaction({ hash: compat.hash })
+    if (defaultTx.type !== 'seismic') throw new Error('Missing Seismic type')
+    expect(defaultTx.r).toBe('0x0')
+    expect(defaultTx.s).toBe('0x0')
+    expect(defaultTx.v).toBe(0n)
+    expect(defaultTx.yParity).toBe(0)
+    expect(defaultTx.publicKey).toBeUndefined()
+    expect(defaultTx.signature).toBeUndefined()
+
+    // Opt-in helpers pass trailing `true` and decode PQ signature fields.
+    for (const tx of [
+      await getTransactionWithPqSignature(client, { hash: compat.hash }),
+      await getTransactionWithPqSignature(client, { blockHash, index: 0 }),
+      await getTransactionWithPqSignature(client, {
+        blockNumber: 1n,
+        index: 0,
+      }),
+      await getTransactionWithPqSignature(client, {
+        blockTag: 'latest',
+        index: 0,
+      }),
+    ]) {
+      expect(tx).not.toBeNull()
+      if (!tx || tx.type !== 'seismic') throw new Error('Missing Seismic type')
+      expect(tx.r).toBe('0x0')
+      expect(tx.s).toBe('0x0')
+      expect(tx.v).toBe(0n)
+      expect(tx.yParity).toBe(0)
+      expect(tx.signatureScheme).toBe('ml-dsa-65')
+      expect(tx.publicKey).toBe(samplePqPublicKey)
+      expect(tx.signature).toBe(samplePqSignature)
+    }
+
+    for (const block of [
+      await getBlockWithPqSignatures(client, { blockHash }),
+      await getBlockWithPqSignatures(client, { blockNumber: 1n }),
+      await getBlockWithPqSignatures(client, { blockTag: 'latest' }),
+    ]) {
+      expect(block).not.toBeNull()
+      const embedded = block!.transactions[0]
+      if (typeof embedded === 'string' || embedded.type !== 'seismic') {
+        throw new Error('Missing embedded Seismic tx')
+      }
+      expect(embedded.signatureScheme).toBe('ml-dsa-65')
+      expect(embedded.publicKey).toBe(samplePqPublicKey)
+      expect(embedded.signature).toBe(samplePqSignature)
+    }
+  })
+
   test('pending and CREATE responses retain null fields and zero quantities', async () => {
-    const base = rawTransaction(fixture.vectors[0])
+    const base = rawPqCompatTransaction(fixture.vectors[0])
     const raw: RpcSeismicTransaction = {
       ...base,
       blockHash: null,
@@ -241,34 +364,58 @@ describe('existing transaction lookup and block response surfaces', () => {
     })
   }
 
+  test('EIP-1559 (0x2) response preserves optional PQ signature fields when present', () => {
+    const raw = {
+      ...dynamic,
+      type: '0x2' as const,
+      r: '0x0' as Hex,
+      s: '0x0' as Hex,
+      v: '0x0' as Hex,
+      yParity: '0x0' as Hex,
+      signatureScheme: 'ml-dsa-65' as const,
+      publicKey: samplePqPublicKey,
+      signature: samplePqSignature,
+    }
+    const tx = seismicChainFormatters.transaction.format(raw)
+    expect(tx.type).toBe('eip1559')
+    expect(tx.signatureScheme).toBe('ml-dsa-65')
+    expect(tx.publicKey).toBe(samplePqPublicKey)
+    expect(tx.signature).toBe(samplePqSignature)
+  })
+
   for (const kind of ['auto', 'native', 'token'] as const) {
-    test(`shielded wallet lookup preserves ${kind} selection`, async () => {
+    test(`shielded wallet lookup preserves ${kind} selection (PQ and ECDSA accounts)`, async () => {
       const vector = fixture.vectors.find(
         (item) => item.tx.gasPayment.type === kind
       )
       if (!vector) throw new Error(`Missing ${kind} vector`)
-      const raw = rawTransaction(vector)
+      const raw = rawPqCompatTransaction(vector)
       for (const chain of chains) {
-        const wallet = await createShieldedWalletClient({
-          chain,
-          transport: transportFor(raw),
-          account: privateKeyToAccount(fixture.privateKey),
-          encryptionSk: fixture.privateKey,
-        })
-        const tx = await wallet.getTransaction({ hash: raw.hash })
-        if (tx.type !== 'seismic') throw new Error('Missing Seismic type')
-        const payment: GasPayment = tx.gasPayment
-        expect(payment).toEqual(vector.tx.gasPayment)
-        const embedded = (
-          await wallet.getBlock({ blockHash, includeTransactions: true })
-        ).transactions[0]
-        expect(embedded).toEqual(tx)
+        for (const account of [
+          privateKeyToPqAccount(fixture.privateKey),
+          privateKeyToAccount(fixture.privateKey),
+        ]) {
+          const wallet = await createShieldedWalletClient({
+            chain,
+            transport: transportFor(raw),
+            account,
+          })
+          const tx = await wallet.getTransaction({ hash: raw.hash })
+          if (tx.type !== 'seismic') throw new Error('Missing Seismic type')
+          const payment: GasPayment = tx.gasPayment
+          expect(payment).toEqual(vector.tx.gasPayment)
+          const embedded = (
+            await wallet.getBlock({ blockHash, includeTransactions: true })
+          ).transactions[0]
+          expect(embedded).toEqual(tx)
+        }
       }
     })
   }
 
-  test('mixed blocks retain ordinary transactions and Seismic metadata', async () => {
-    const raw = rawTransaction(fixture.vectors[0])
+  test('mixed blocks retain ordinary transactions and both PQ & ECDSA Seismic metadata', async () => {
+    const pqRaw = rawPqFullTransaction(fixture.vectors[0])
+    const ecdsaRaw = rawEcdsaTransaction(fixture.vectors[1])
     const legacy = ordinary[0]
     const client = createPublicClient({
       chain: localSeismicDevnet,
@@ -276,7 +423,7 @@ describe('existing transaction lookup and block response surfaces', () => {
         request: async () => ({
           hash: blockHash,
           number: '0x1',
-          transactions: [legacy, raw],
+          transactions: [legacy, pqRaw, ecdsaRaw],
         }),
       }),
     })
@@ -287,40 +434,60 @@ describe('existing transaction lookup and block response surfaces', () => {
     expect(seismicChainFormatters.transaction.format(legacy)).toEqual(
       block.transactions[0]
     )
-    expect(seismicChainFormatters.transaction.format(raw)).toEqual(
+    expect(seismicChainFormatters.transaction.format(pqRaw)).toEqual(
       block.transactions[1]
+    )
+    expect(seismicChainFormatters.transaction.format(ecdsaRaw)).toEqual(
+      block.transactions[2]
     )
   })
 
-  test('token addresses and prefixed public keys are normalized', async () => {
-    const raw = rawTransaction(fixture.vectors[0])
+  test('token addresses are normalized', async () => {
+    const raw = rawPqCompatTransaction(fixture.vectors[0])
     const address = sender.toLowerCase() as Address
     const tx = await createPublicClient({
       chain: localSeismicDevnet,
       transport: transportFor({
         ...raw,
-        encryptionPubkey: `0x${raw.encryptionPubkey}`,
         gasPayment: { type: 'token' as const, token: address },
       }),
     }).getTransaction({ hash: raw.hash })
     if (tx.type !== 'seismic') throw new Error('Missing Seismic type')
-    expect(tx.encryptionPubkey).toBe(`0x${raw.encryptionPubkey}`)
     expect(tx.gasPayment).toEqual({ type: 'token', token: getAddress(address) })
   })
 
   for (const type of ['0x4a', '0x4A'] as const) {
-    test(`${type} responses derive missing yParity from v`, () => {
-      const raw = { ...rawTransaction(fixture.vectors[0]), type }
+    test(`${type} PQ full responses carry signatureScheme, publicKey, signature and zero sentinels`, () => {
+      const raw = { ...rawPqFullTransaction(fixture.vectors[0]), type }
+      const tx = seismicChainFormatters.transaction.format(raw)
+      if (tx.type !== 'seismic') throw new Error('Missing Seismic type')
+      expect(tx.typeHex).toBe(type)
+      expect(tx.r).toBe('0x0')
+      expect(tx.s).toBe('0x0')
+      expect(tx.v).toBe(0n)
+      expect(tx.yParity).toBe(0)
+      expect(tx.signatureScheme).toBe('ml-dsa-65')
+      expect(tx.publicKey).toBe(samplePqPublicKey)
+      expect(tx.signature).toBe(samplePqSignature)
+    })
+
+    test(`${type} ECDSA responses retain r/s/v and derive missing yParity from v`, () => {
+      const raw = { ...rawEcdsaTransaction(fixture.vectors[0]), type }
       delete raw.yParity
       const tx = seismicChainFormatters.transaction.format(raw)
       if (tx.type !== 'seismic') throw new Error('Missing Seismic type')
       expect(tx.typeHex).toBe(type)
+      expect(tx.r).toBe(raw.r)
+      expect(tx.s).toBe(raw.s)
       expect(tx.yParity).toBe(Number(raw.v))
+      expect(tx.signatureScheme).toBeUndefined()
+      expect(tx.publicKey).toBeUndefined()
+      expect(tx.signature).toBeUndefined()
     })
   }
 
   test('missing or malformed Seismic selectors are not defaulted to Auto', () => {
-    const raw = rawTransaction(fixture.vectors[0])
+    const raw = rawPqCompatTransaction(fixture.vectors[0])
     for (const gasPayment of [
       undefined,
       { type: 'unknown' },

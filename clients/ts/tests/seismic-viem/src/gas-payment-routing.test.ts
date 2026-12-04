@@ -2,19 +2,22 @@ import { expect, spyOn, test } from 'bun:test'
 import {
   createShieldedWalletClient,
   getShieldedContract,
+  parsePqSignedTransaction,
+  parseSeismicSignedTransaction,
+  privateKeyToPqAccount,
   sanvil,
 } from 'seismic-viem'
 import type { GasPayment, ShieldedWalletClient } from 'seismic-viem'
-import { custom, numberToHex } from 'viem'
-import type { Hex } from 'viem'
+import { custom, numberToHex, serializeTransaction } from 'viem'
+import type { Account, Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 
 import {
   ENCRYPTION_PK,
-  ENCRYPTION_SK,
   TEST_ACCOUNT_PRIVATE_KEY,
+  TEST_ECDSA_ACCOUNT_PRIVATE_KEY,
 } from '@sviem-tests/constants.ts'
-import { seismicPoolGasMinimum } from '@sviem/tx/gas.ts'
+import { TX_SIGNATURE_GAS, seismicPoolGasMinimum } from '@sviem/tx/gas.ts'
 import { sendShieldedTransaction } from '@sviem/tx/sendShielded.ts'
 
 type ShieldedSendClient = Parameters<typeof sendShieldedTransaction>[0]
@@ -47,12 +50,14 @@ const choices: (GasPayment | undefined)[] = [
   { type: 'token', token: `0x${'22'.repeat(20)}` },
 ]
 
-async function setup(estimateGas = 21_000n) {
+async function setup(
+  estimateGas = 21_000n,
+  account: Account = privateKeyToPqAccount(TEST_ACCOUNT_PRIVATE_KEY)
+) {
   const calls: { method: string; params?: readonly unknown[] }[] = []
   const client = await createShieldedWalletClient({
-    account: privateKeyToAccount(TEST_ACCOUNT_PRIVATE_KEY),
+    account,
     chain: sanvil,
-    encryptionSk: ENCRYPTION_SK,
     cacheTime: 0,
     transport: custom(
       {
@@ -152,9 +157,11 @@ for (const gasPayment of choices) {
       expect(sends).toHaveLength(1)
       expect(estimates[0].params?.[0]).toMatchObject({
         data: { message: { gasPayment: expected, signedRead: true } },
+        signature: { signatureScheme: 'ml-dsa-65' },
       })
       expect(sends[0].params?.[0]).toMatchObject({
         data: { message: { gasPayment: expected, signedRead: false } },
+        signature: { signatureScheme: 'ml-dsa-65' },
       })
       const submitted = sends[0].params?.[0] as {
         data: { message: { input: Hex; gasLimit: bigint } }
@@ -197,8 +204,46 @@ for (const gasPayment of choices.slice(2)) {
   })
 }
 
-test('ordinary Ethereum signed bytes are unchanged with omitted or explicit Auto', async () => {
+test('PQ ordinary Ethereum signed bytes are unchanged with omitted or explicit Auto', async () => {
   const { client, calls } = await setup()
+  const request = {
+    type: 'eip2930' as const,
+    to: address,
+    nonce: 0,
+    gas: 21_000n + TX_SIGNATURE_GAS,
+    gasPrice: 1n,
+    value: 1n,
+  }
+  // Signatures are randomized: compare what was signed.
+  const expected = serializeTransaction({
+    ...request,
+    accessList: [],
+    chainId: sanvil.id,
+  })
+  await client.sendTransaction({ ...request, chain: undefined })
+  await client.sendTransaction({
+    ...request,
+    chain: undefined,
+    gasPayment: { type: 'auto' },
+  })
+  const sends = calls.filter(
+    ({ method }) => method === 'eth_sendRawTransaction'
+  )
+  expect(sends).toHaveLength(2)
+  expect(
+    sends.map(({ params }) => parsePqSignedTransaction(params?.[0] as Hex))
+  ).toMatchObject([
+    { signatureScheme: 'ml-dsa-65', unsigned: expected, valid: true },
+    { signatureScheme: 'ml-dsa-65', unsigned: expected, valid: true },
+  ])
+  expect(
+    calls.filter(({ method }) => method === 'eth_estimateGas')
+  ).toHaveLength(0)
+})
+
+test('ECDSA ordinary Legacy signed bytes are unchanged with omitted or explicit Auto', async () => {
+  const ecdsa = privateKeyToAccount(TEST_ECDSA_ACCOUNT_PRIVATE_KEY)
+  const { client, calls } = await setup(21_000n, ecdsa)
   const request = {
     type: 'legacy' as const,
     to: address,
@@ -207,9 +252,7 @@ test('ordinary Ethereum signed bytes are unchanged with omitted or explicit Auto
     gasPrice: 1n,
     value: 1n,
   }
-  const expected = await privateKeyToAccount(
-    TEST_ACCOUNT_PRIVATE_KEY
-  ).signTransaction({
+  const expected = await ecdsa.signTransaction({
     ...request,
     chainId: sanvil.id,
   })
@@ -225,8 +268,38 @@ test('ordinary Ethereum signed bytes are unchanged with omitted or explicit Auto
   expect(sends).toHaveLength(2)
   expect(sends.map(({ params }) => params?.[0])).toEqual([expected, expected])
   expect(
+    parseSeismicSignedTransaction(sends[0].params?.[0] as Hex)
+  ).toMatchObject({
+    signatureScheme: 'ecdsa',
+    valid: true,
+    from: ecdsa.address,
+  })
+  expect(
     calls.filter(({ method }) => method === 'eth_estimateGas')
   ).toHaveLength(0)
+})
+
+test('transparent estimates retain the signed access list without charging for it', async () => {
+  const base = 21_000n + TX_SIGNATURE_GAS
+  const { client, calls } = await setup(base)
+  const request = {
+    type: 'eip2930' as const,
+    to: address,
+    nonce: 0,
+    gasPrice: 1n,
+    accessList: [{ address, storageKeys: [pinned.recentBlockHash] }],
+  }
+  await client.sendTransaction({ ...request, chain: undefined })
+  const send = calls.find(({ method }) => method === 'eth_sendRawTransaction')
+  expect(parsePqSignedTransaction(send!.params?.[0] as Hex)).toMatchObject({
+    signatureScheme: 'ml-dsa-65',
+    unsigned: serializeTransaction({
+      ...request,
+      chainId: sanvil.id,
+      gas: base,
+    }),
+    valid: true,
+  })
 })
 
 const minimumCases: [Hex, boolean, number, bigint][] = [
@@ -242,7 +315,12 @@ const minimumCases: [Hex, boolean, number, bigint][] = [
 ]
 for (const [data, create, authorizations, expected] of minimumCases) {
   test(`Prague encrypted minimum ${expected}, create=${create}, auth=${authorizations}`, () => {
-    expect(seismicPoolGasMinimum(data, create, authorizations)).toBe(expected)
+    expect(seismicPoolGasMinimum(data, create, authorizations)).toBe(
+      expected + TX_SIGNATURE_GAS
+    )
+    expect(seismicPoolGasMinimum(data, create, authorizations, 0n)).toBe(
+      expected
+    )
   })
 }
 
@@ -257,21 +335,21 @@ const gasCases: [bigint, bigint | undefined, Hex, Hex, bigint][] = [
     `0x${'ff'.repeat(20)}`,
     21_770n,
   ],
-  [21_480n, undefined, `0x${'00'.repeat(20)}`, `0x${'ff'.repeat(20)}`, 21_480n],
+  [21_480n, undefined, `0x${'00'.repeat(20)}`, `0x${'ff'.repeat(20)}`, 21_496n],
   [
     100_000n,
     undefined,
     `0x${'ff'.repeat(20)}`,
     `0x${'00'.repeat(20)}`,
-    100_000n,
+    100_256n,
   ],
   // Preserve explicit gas, even below the minimum; never estimate it.
   [21_480n, 21_000n, `0x${'ff'.repeat(20)}`, `0x${'00'.repeat(20)}`, 21_000n],
 ]
 for (const gasPayment of choices) {
   for (const [estimate, gas, write, twin, expected] of gasCases) {
-    test(`write gas ${expected} from final ciphertext, estimate=${estimate}, explicit=${gas}, payment=${gasPayment?.type ?? 'omitted'}`, async () => {
-      const { client, calls } = await setup(estimate)
+    test(`PQ write gas ${expected} from final ciphertext, estimate=${estimate}, explicit=${gas}, payment=${gasPayment?.type ?? 'omitted'}`, async () => {
+      const { client, calls } = await setup(estimate + TX_SIGNATURE_GAS)
       const encrypt = spyOn(client, 'encrypt').mockImplementation(
         async (_data, metadata) =>
           metadata.seismicElements.signedRead ? twin : write
@@ -296,8 +374,13 @@ for (const gasPayment of choices) {
         expect(sends).toHaveLength(1)
         expect(sends[0].params?.[0]).toMatchObject({
           data: {
-            message: { gasLimit: expected, input: write, signedRead: false },
+            message: {
+              gasLimit: gas ?? expected + TX_SIGNATURE_GAS,
+              input: write,
+              signedRead: false,
+            },
           },
+          signature: { signatureScheme: 'ml-dsa-65' },
         })
         const estimates = calls.filter(
           ({ method }) => method === 'eth_estimateGas'
@@ -306,6 +389,7 @@ for (const gasPayment of choices) {
         if (gas === undefined) {
           expect(estimates[0].params?.[0]).toMatchObject({
             data: { message: { input: twin, signedRead: true } },
+            signature: { signatureScheme: 'ml-dsa-65' },
           })
         }
       } finally {
@@ -313,4 +397,48 @@ for (const gasPayment of choices) {
       }
     })
   }
+}
+
+for (const [estimate, gas, write, twin, expected] of gasCases) {
+  test(`ECDSA write gas ${expected} adds 0 signature gas, estimate=${estimate}, explicit=${gas}`, async () => {
+    const ecdsa = privateKeyToAccount(TEST_ECDSA_ACCOUNT_PRIVATE_KEY)
+    const { client, calls } = await setup(estimate, ecdsa)
+    const encrypt = spyOn(client, 'encrypt').mockImplementation(
+      async (_data, metadata) =>
+        metadata.seismicElements.signedRead ? twin : write
+    )
+    try {
+      await sendShieldedTransaction(
+        client as unknown as ShieldedSendClient,
+        {
+          chain: undefined,
+          to: address,
+          data: '0x313ce567',
+          nonce: 0,
+          gasPrice: 1n,
+          gas,
+        },
+        pinned
+      )
+      const sends = calls.filter(
+        ({ method }) => method === 'eth_sendRawTransaction'
+      )
+      expect(sends).toHaveLength(1)
+      const submitted = sends[0].params?.[0] as {
+        data: { message: { gasLimit: bigint; input: Hex; signedRead: boolean } }
+        signature: Record<string, unknown>
+      }
+      expect(submitted.data.message).toMatchObject({
+        gasLimit: gas ?? expected,
+        input: write,
+        signedRead: false,
+      })
+      expect(submitted.signature).not.toHaveProperty('signatureScheme')
+      expect(submitted.signature).toHaveProperty('r')
+      expect(submitted.signature).toHaveProperty('s')
+      expect(submitted.signature).toHaveProperty('yParity')
+    } finally {
+      encrypt.mockRestore()
+    }
+  })
 }

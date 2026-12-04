@@ -15,6 +15,7 @@ import {
 } from 'viem/actions'
 import { assertRequest, getAction, getTransactionError } from 'viem/utils'
 
+import { isPqAccount } from '@sviem/accounts/pqAccount.ts'
 import { ShieldedWalletClient } from '@sviem/client.ts'
 import { AccountNotFoundError } from '@sviem/error/account.ts'
 import type { GasPaymentOptions } from '@sviem/tx/gasPayment.ts'
@@ -103,7 +104,10 @@ export async function sendTransparentTransaction<
     // unsigned estimation is not equivalent to the final authenticated tx.
     const request = await prepareTransactionRequest(client, {
       account,
-      accessList,
+      // Post-quantum accounts cannot sign legacy transactions: with `gasPrice`,
+      // an access list makes viem pick EIP-2930 instead. ECDSA accounts support
+      // all transaction types (including legacy), so leave `accessList` as passed.
+      accessList: isPqAccount(account) ? (accessList ?? []) : accessList,
       authorizationList,
       blobs,
       chain,
@@ -136,9 +140,8 @@ export async function sendTransparentTransaction<
     // seismic_elements), so a signed *plain* tx is rejected there; unsigned
     // estimation is no substitute because the node strips `from` and `value`
     // from unsigned requests, which breaks payable and sender-dependent
-    // calls. Execution after decryption matches the transparent tx; the
-    // ciphertext's slightly higher intrinsic calldata cost can only
-    // overestimate, which is the safe direction.
+    // calls. The simulation uses plaintext. Seismic ignores access lists for both
+    // intrinsic gas and warming on the final transparent transaction.
     const gasEstimate =
       gas ??
       (await (async () => {

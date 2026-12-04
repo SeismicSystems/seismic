@@ -10,7 +10,7 @@ import type { TxSeismicMetadata } from '@sviem/tx/metadata.ts'
 export type EncryptionActions = {
   getEncryption: () => Hex
   getResponseEncryption: () => Hex
-  getEncryptionPublicKey: () => Hex
+  getEncapsulatedKey: () => Hex
   encrypt: (
     plaintext: Hex | undefined,
     metadata: TxSeismicMetadata
@@ -24,12 +24,12 @@ export type EncryptionActions = {
 export const encryptionActions = (
   requestEncryption: Hex,
   responseEncryption: Hex,
-  encryptionPublicKey: Hex
+  encapsulatedKey: Hex
 ): EncryptionActions => {
   return {
     getEncryption: () => requestEncryption,
     getResponseEncryption: () => responseEncryption,
-    getEncryptionPublicKey: () => encryptionPublicKey,
+    getEncapsulatedKey: () => encapsulatedKey,
     encrypt: async (
       plaintext: Hex | undefined,
       metadata: TxSeismicMetadata

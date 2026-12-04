@@ -12,12 +12,13 @@ import type {
   WalletActions,
 } from 'viem'
 import {
+  bytesToHex,
   createClient,
   createPublicClient,
+  hexToBytes,
   publicActions,
   walletActions,
 } from 'viem'
-import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 
 import {
   EncryptionActions,
@@ -27,8 +28,8 @@ import type { ShieldedPublicActions } from '@sviem/actions/public.ts'
 import { shieldedPublicActions } from '@sviem/actions/public.ts'
 import type { ShieldedWalletActions } from '@sviem/actions/wallet.ts'
 import { shieldedWalletActions } from '@sviem/actions/wallet.ts'
-import { AesKeyDomain, generateAesKey } from '@sviem/crypto/aes.ts'
-import { compressPublicKey } from '@sviem/crypto/secp.ts'
+import { AesKeyDomain, deriveAesKey } from '@sviem/crypto/aes.ts'
+import { txKem } from '@sviem/crypto/pq.ts'
 import type {
   DepositContractPublicActions,
   DepositContractWalletActions,
@@ -84,8 +85,8 @@ export type ShieldedPublicClient<
  * - All public RPC requests are called through the provided public client
  * - This client will encrypt the calldata of Seismic transactions
  * - This exposes the following Seimsic-specific actions:
- *   - `getEncryption`: return an AES key and its generators
- *   - `getEncryptionPublicKey`: return only the user's encryption public key
+ *   - `getEncryption`: return the request AES key
+ *   - `getEncapsulatedKey`: return the KEM ciphertext sent in every Seismic tx
  *   - `signedCall`: make an eth_call. The `data` parameter should already be encrypted
  *   - `sendShieldedTransaction`: send a Seismic transaction to the network. The `data` parameter should already be encrypted
  *   - `sendTransaction`: transparent transaction path. For `local` accounts, gas estimation is
@@ -147,7 +148,6 @@ type SeismicClients<
  * @ignore
  * @extends {PublicClientConfig<Transport, Chain>}
  * @property publicClient (optional) - The public client used to serve non-signing requests
- * @property privateKey (optional) - A secp256k1 private key, used to generate an AES key, which encrypts calldata. This is NOT the wallet's private key used to sign transactions.
  */
 export type GetSeismicClientsParameters<
   TTransport extends Transport,
@@ -156,43 +156,33 @@ export type GetSeismicClientsParameters<
 > = PublicClientConfig<TTransport, TChain> & {
   account: TAccount
   publicClient?: ShieldedPublicClient<TTransport, TChain, undefined>
-  encryptionSk?: Hex | undefined
 }
 
 /**
- * Returns direction-separated AES traffic keys and their input keys.
+ * Encapsulates a fresh secret to the network's key and returns
+ * direction-separated AES traffic keys derived from it.
  *
- * @param networkPk - The network's encryption public key (secp256k1)
- * @param clientSk - Optionally, the user's encryption private key. If not provided, this function will generate one
- * @returns {Object} An object with 4 fields:
+ * @param networkPk - The network's encapsulation key (`getTeePublicKey`)
+ * @returns {Object} An object with 3 fields:
  *   - `aesKey` (string) - The request AES key used to encrypt calldata
  *   - `responseAesKey` (string) - The response AES key used to decrypt signed-read results
- *   - `encryptionPrivateKey` (string) - Either `clientSk` if it was provided. Otherwise a newly generated secp256k1 private key
- *   - `encryptionPublicKey` (string) - The corresponding secp256k1 public key
+ *   - `encapsulatedKey` (string) - The KEM ciphertext the network decapsulates to the same secret
  */
 export const getEncryption = (
-  networkPk: string,
-  clientSk?: Hex | undefined
+  networkPk: string
 ): {
   aesKey: Hex
   responseAesKey: Hex
-  encryptionPrivateKey: Hex
-  encryptionPublicKey: Hex
+  encapsulatedKey: Hex
 } => {
-  const encryptionPrivateKey = clientSk ?? generatePrivateKey()
-  const aesInputs = {
-    privateKey: encryptionPrivateKey,
-    networkPublicKey: networkPk,
-  }
-  const aesKey = generateAesKey(aesInputs, AesKeyDomain.TxRequest)
-  const responseAesKey = generateAesKey(aesInputs, AesKeyDomain.TxResponse)
-  const uncompressedPk = privateKeyToAccount(encryptionPrivateKey).publicKey
-  const encryptionPublicKey = compressPublicKey(uncompressedPk)
+  const { cipherText, sharedSecret } = txKem.encapsulate(
+    hexToBytes(`0x${networkPk.replace(/^0x/, '')}`)
+  )
+  const secret = bytesToHex(sharedSecret).slice(2)
   return {
-    encryptionPrivateKey,
-    encryptionPublicKey,
-    aesKey,
-    responseAesKey,
+    aesKey: deriveAesKey(secret, AesKeyDomain.TxRequest),
+    responseAesKey: deriveAesKey(secret, AesKeyDomain.TxResponse),
+    encapsulatedKey: bytesToHex(cipherText),
   }
 }
 
@@ -249,7 +239,6 @@ export const getSeismicClients = async <
   chain,
   transport,
   account,
-  encryptionSk,
   publicClient,
   cacheTime,
   pollingInterval,
@@ -266,10 +255,8 @@ export const getSeismicClients = async <
     }))
 
   const networkPublicKey = await pubClient.getTeePublicKey()
-  const { aesKey, responseAesKey, encryptionPublicKey } = getEncryption(
-    networkPublicKey,
-    encryptionSk
-  )
+  const { aesKey, responseAesKey, encapsulatedKey } =
+    getEncryption(networkPublicKey)
 
   // waitForTransactionReceipt and friends run on pubClient (see the
   // publicActions extension below), but polling-driven actions bound to the
@@ -286,9 +273,7 @@ export const getSeismicClients = async <
     // @ts-ignore
     .extend(() => publicActions(pubClient))
     // @ts-ignore
-    .extend(() =>
-      encryptionActions(aesKey, responseAesKey, encryptionPublicKey)
-    )
+    .extend(() => encryptionActions(aesKey, responseAesKey, encapsulatedKey))
     // @ts-ignore
     .extend(() => shieldedPublicActions(pubClient))
     // @ts-ignore
@@ -309,8 +294,7 @@ export const getSeismicClients = async <
  * @param {GetSeismicClientsParameters} parameters - The configuration object.
  *   - `chain` ({@link Chain} | undefined) - The chain configuration to target (e.g., `seismicTestnet`).
  *   - `transport` ({@link Transport}) - The transport layer to use (e.g., an HTTP transport).
- *   - `account` ({@link Account}) - The account to use for wallet operations.
- *   - `encryptionSk` (string) - The secret key used for shielded encryption.
+ *   - `account` ({@link Account}) - The account to use for wallet operations — post-quantum accounts (`privateKeyToPqAccount`, `mnemonicToPqAccount`) are recommended; standard viem ECDSA accounts (`privateKeyToAccount`, `mnemonicToAccount`, JSON-RPC wallets) are also supported.
  *   - `publicClient` (object, optional) - An optional public client instance for additional network interactions.
  *
  * @returns {Promise<ShieldedWalletClient>} A promise that resolves to a shielded wallet client instance.
@@ -318,13 +302,16 @@ export const getSeismicClients = async <
  * @example
  * ```typescript
  * import { http } from 'viem'
- * import { privateKeyToAccount } from 'viem/accounts'
- * import { seismicTestnet, createShieldedWalletClient } from 'seismic-viem'
+ * import {
+ *   seismicTestnet,
+ *   createShieldedWalletClient,
+ *   privateKeyToPqAccount,
+ * } from 'seismic-viem'
  *
  * const walletClient = await createShieldedWalletClient({
  *   chain: seismicTestnet,
  *   transport: http(),
- *   account: privateKeyToAccount('0x0123...')
+ *   account: privateKeyToPqAccount('0x0123...')
  * });
  *
  * // Perform wallet operations
