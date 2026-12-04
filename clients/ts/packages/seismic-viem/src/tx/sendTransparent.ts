@@ -138,9 +138,8 @@ export async function sendTransparentTransaction<
     // seismic_elements), so a signed *plain* tx is rejected there; unsigned
     // estimation is no substitute because the node strips `from` and `value`
     // from unsigned requests, which breaks payable and sender-dependent
-    // calls. Execution after decryption matches the transparent tx; the
-    // ciphertext's slightly higher intrinsic calldata cost can only
-    // overestimate, which is the safe direction.
+    // calls. The simulation uses plaintext. Seismic ignores access lists for both
+    // intrinsic gas and warming on the final transparent transaction.
     const gasEstimate =
       gas ??
       (await (async () => {

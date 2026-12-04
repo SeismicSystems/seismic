@@ -233,6 +233,28 @@ test('ordinary Ethereum signed bytes are unchanged with omitted or explicit Auto
   ).toHaveLength(0)
 })
 
+test('transparent estimates retain the signed access list without charging for it', async () => {
+  const base = 21_000n + TX_SIGNATURE_GAS
+  const { client, calls } = await setup(base)
+  const request = {
+    type: 'eip2930' as const,
+    to: address,
+    nonce: 0,
+    gasPrice: 1n,
+    accessList: [{ address, storageKeys: [pinned.recentBlockHash] }],
+  }
+  await client.sendTransaction({ ...request, chain: undefined })
+  const send = calls.find(({ method }) => method === 'eth_sendRawTransaction')
+  expect(parsePqSignedTransaction(send!.params?.[0] as Hex)).toMatchObject({
+    unsigned: serializeTransaction({
+      ...request,
+      chainId: sanvil.id,
+      gas: base,
+    }),
+    valid: true,
+  })
+})
+
 const minimumCases: [Hex, boolean, number, bigint][] = [
   ['0x', false, 0, 21_000n],
   [`0x${'00'.repeat(20)}`, false, 0, 21_200n],
