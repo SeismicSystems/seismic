@@ -277,6 +277,9 @@ export const appendPqSignature = (
   bytes(publicKey, TX_PUBLIC_KEY_LENGTH)
   bytes(signature, TX_SIGNATURE_LENGTH)
   const { type, fields } = splitTyped(unsigned)
+  if (fields.length !== (type === '0x4a' ? 15 : type === '0x02' ? 9 : 8)) {
+    throw new Error('Invalid transaction field count')
+  }
   if (type === '0x4a' && Array.isArray(fields[14]) && fields[14].length > 0) {
     throw new Error('Unsupported authorization list')
   }
@@ -350,11 +353,12 @@ function recoverEcdsaSigner(
   s: bigint,
   yParity: 0 | 1
 ): Address | undefined {
+  // EIP-2: only the low-S form (`s <= n / 2`) is valid, as the node enforces.
   if (
     r === 0n ||
     r >= secp256k1.CURVE.n ||
     s === 0n ||
-    s >= secp256k1.CURVE.n
+    s > secp256k1.CURVE.n / 2n
   ) {
     return undefined
   }
