@@ -17,11 +17,7 @@ import type { Address, Hex, Signature } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 
 import { testSignedCallBlockSelection } from '@sviem-tests/tests/signedCallBlockSelection.ts'
-import {
-  parsePqSignedTransaction,
-  parseSeismicSignedTransaction,
-  privateKeyToPqAccount,
-} from '@sviem/accounts/pqAccount.ts'
+import { privateKeyToPqAccount } from '@sviem/accounts/pqAccount.ts'
 import { encodeSeismicMetadataAsAAD } from '@sviem/crypto/aead.ts'
 import { txKem, txSignatureScheme } from '@sviem/crypto/pq.ts'
 import {
@@ -29,6 +25,10 @@ import {
   normalizeGasPayment,
 } from '@sviem/tx/gasPayment.ts'
 import type { GasPayment } from '@sviem/tx/gasPayment.ts'
+import {
+  parsePqSignedTransaction,
+  parseSeismicSignedTransaction,
+} from '@sviem/tx/pqCodec.ts'
 import { seismicChainFormatters } from '@sviem/tx/seismicRpc.ts'
 import { serializeSeismicTransaction } from '@sviem/tx/seismicTx.ts'
 import type { TransactionSerializableSeismic } from '@sviem/tx/seismicTx.ts'
