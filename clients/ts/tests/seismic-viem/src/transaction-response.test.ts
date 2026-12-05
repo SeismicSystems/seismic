@@ -383,6 +383,51 @@ describe('existing transaction lookup and block response surfaces', () => {
     expect(tx.signature).toBe(samplePqSignature)
   })
 
+  test('an unknown signature scheme is passed through, not thrown on', async () => {
+    const scheme = 'fn-dsa-1024'
+    const dynamicRaw = {
+      ...dynamic,
+      type: '0x2' as const,
+      signatureScheme: scheme,
+      publicKey: samplePqPublicKey,
+      signature: samplePqSignature,
+    }
+    const tx = seismicChainFormatters.transaction.format(dynamicRaw)
+    expect(tx.type).toBe('eip1559')
+    expect(tx.signatureScheme).toBe(scheme)
+    expect(tx.publicKey).toBe(samplePqPublicKey)
+    expect(tx.signature).toBe(samplePqSignature)
+
+    const seismicRaw = {
+      ...rawPqFullTransaction(fixture.vectors[0]),
+      signatureScheme: scheme,
+    }
+    const seismicTx = seismicChainFormatters.transaction.format(seismicRaw)
+    expect(seismicTx.type).toBe('seismic')
+    expect(seismicTx.signatureScheme).toBe(scheme)
+
+    // One such transaction must not fail a whole full-block lookup.
+    const client = createPublicClient({
+      chain: localSeismicDevnet,
+      transport: custom({
+        request: async () => ({
+          hash: blockHash,
+          number: '0x1',
+          transactions: [seismicRaw, dynamicRaw],
+        }),
+      }),
+    })
+    const block = await client.getBlock({
+      blockHash,
+      includeTransactions: true,
+    })
+    expect(
+      block.transactions.map((item) =>
+        typeof item === 'string' ? item : item.signatureScheme
+      )
+    ).toEqual([scheme, scheme])
+  })
+
   for (const kind of ['auto', 'native', 'token'] as const) {
     test(`shielded wallet lookup preserves ${kind} selection (PQ and ECDSA accounts)`, async () => {
       const vector = fixture.vectors.find(
