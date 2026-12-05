@@ -522,7 +522,14 @@ fn candidate_cell(config: &ConfigState, founding: Option<&Founding>) -> String {
     match founding {
         Some(founding) if founding.pins(candidate_tx_io_public_key) => "pinned".to_string(),
         Some(_) => "not pinned".to_string(),
-        None => format!("0x{}…", &candidate_tx_io_public_key[..8]),
+        // `get`, not an index: the candidate is a string a node served, and
+        // a short one must not take the table down with it.
+        None => format!(
+            "0x{}…",
+            candidate_tx_io_public_key
+                .get(..8)
+                .unwrap_or(candidate_tx_io_public_key)
+        ),
     }
 }
 
@@ -903,6 +910,33 @@ mod tests {
             commands,
             ["seismic-tee node harvest --node nodes.json --force"]
         );
+    }
+
+    /// With no manifest to judge it against, the candidate shows as its
+    /// first hex digits — and one shorter than that prefix shows whole
+    /// rather than panicking the table.
+    #[test]
+    fn a_candidate_shorter_than_its_prefix_still_renders() {
+        let awaiting = |candidate: &str| NodeState {
+            config: ConfigState::Awaiting {
+                node_public_key: "ab".repeat(32),
+                candidate_tx_io_public_key: candidate.to_string(),
+            },
+            key_holder: None,
+        };
+        let full = candidate_tx_io_public_key("cd");
+        assert_eq!(candidate_cell(&awaiting(&full).config, None), "0xcdcdcdcd…");
+        assert_eq!(candidate_cell(&awaiting("ab").config, None), "0xab…");
+        assert_eq!(candidate_cell(&awaiting("").config, None), "0x…");
+        // Not on a char boundary at byte 8: shown whole, not sliced.
+        assert_eq!(
+            candidate_cell(&awaiting("abcdefg…").config, None),
+            "0xabcdefg……"
+        );
+
+        let states = BTreeMap::from([("alpha".to_string(), awaiting("ab"))]);
+        let table = Report::new(&states, None).lines().join("\n");
+        assert!(table.contains("0xab…"), "{table}");
     }
 
     /// Each network state names its configure run: a bare one founds, a
