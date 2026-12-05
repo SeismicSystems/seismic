@@ -79,7 +79,7 @@ bun run viem:test         # connects to http://127.0.0.1:8545 by default
 - `live-classic.test.ts` — every classic (secp256k1 ECDSA) signing method: a private key, the test mnemonic, an external signer (`toAccount`) and a node-managed JSON-RPC account. It also holds the `No signer` tests (precompiles, WebSocket, pure helpers).
 - `live-pq.test.ts` — every post-quantum (ML-DSA-65) signing method: a seed (`privateKeyToPqAccount`), the test mnemonic (`mnemonicToPqAccount`), an external signer (`toPqAccount`) and a node-managed JSON-RPC account. These methods also run the tests only an ML-DSA-65 transaction can show (the `includePqSignatures` lookups). The file also holds the post-quantum node features (the `0x6B` precompile).
 
-Under each signing method the tests are split by what they need from the node: `transparent` (no encrypted calldata) and `shielded (needs ML-KEM)` (shielded writes, signed reads, signed gas estimates). One method per scheme runs every test; the others run the tests whose requests depend on the signer (see `Scope` in `live-suite.ts`). Both files must pass in full against a current node.
+Under each signing method the tests are split by what they need from the node: `transparent` (no encrypted calldata) and `shielded (needs ML-KEM)` (shielded writes, signed reads, signed gas estimates). Every local signing method runs the complete body for its scheme. JSON-RPC accounts run the wallet actions that request node-side signing. The `test-sreth` CI matrix runs the two files on separate nodes within the ten-minute job limit.
 
 Against a node that predates ML-KEM and ML-DSA (33-byte TEE key), `live-classic.test.ts` passes except for its `shielded (needs ML-KEM)` groups, and `live-pq.test.ts` fails. To check that, run without `--bail`:
 

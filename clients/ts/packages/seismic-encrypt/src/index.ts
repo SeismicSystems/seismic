@@ -278,9 +278,7 @@ const encodeSeismicTx = (
       auth.chainId ? toHex(auth.chainId) : '0x',
       auth.contractAddress,
       auth.nonce ? toHex(auth.nonce) : '0x',
-      auth.yParity ? toHex(auth.yParity) : '0x',
-      hexToBigInt(auth.r) ? toHex(hexToBigInt(auth.r)) : '0x',
-      hexToBigInt(auth.s) ? toHex(hexToBigInt(auth.s)) : '0x',
+      ...toYParitySignatureArray(auth),
     ]),
     ...toYParitySignatureArray(signature),
   ]
