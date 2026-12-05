@@ -127,7 +127,7 @@ When you call `signedReadContract` (or `contract.sread.functionName`), the SDK p
 2. **Build Seismic metadata** with `signedRead: true`
 3. **Encrypt calldata** with AES-GCM using the shared key derived via ML-KEM-768 (used for both post-quantum and ECDSA accounts)
 4. **Sign the transaction:**
-   - For **post-quantum accounts** (`privateKeyToPqAccount`, `mnemonicToPqAccount`, `toPqAccount` — recommended): sign EIP-712 typed data locally, send `{ data: typedData, signature: { signatureScheme: 'ml-dsa-65', publicKey, signature } }` and the block selector to `eth_call`
+   - For **post-quantum accounts** (`privateKeyToPqAccount`, `mnemonicToPqAccount`, `toPqAccount` — recommended): sign EIP-712 typed data locally, send `{ data: typedData, signature: { signatureScheme: 'ml-dsa-65', pqPublicKey, pqSignature } }` and the block selector to `eth_call`
    - For **ECDSA local or JSON-RPC accounts** (MetaMask, Ledger, Privy, Foundry, viem `privateKeyToAccount`): sign EIP-712 typed data locally or via `eth_signTypedData_v4`, send `{ data: typedData, signature: { r, s, yParity } }` and the block selector to `eth_call`
 5. **Decrypt the response** returned by the node
 6. **Decode the ABI output** into the expected return type
