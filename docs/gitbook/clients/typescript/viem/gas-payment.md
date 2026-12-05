@@ -81,7 +81,7 @@ for (const transaction of block.transactions) {
 | `encryptionNonce` / `expiresAtBlock`   | `bigint`                                                         |
 | `messageVersion`                       | `number`                                                         |
 | `signedRead`                           | `boolean`                                                        |
-| `signatureScheme` / `publicKey` / `signature` (optional) | Present on ML-DSA-65 txs when `includePqSignatures: true` is passed (via `getTransactionWithPqSignature` / `getBlockWithPqSignatures`); omitted by default with `r`/`s`/`v`/`yParity` set to zero sentinels for Ethereum compatibility |
+| `signatureScheme` / `pqPublicKey` / `pqSignature` (optional) | Present on ML-DSA-65 txs when `includePqSignatures: true` is passed (via `getTransactionWithPqSignature` / `getBlockWithPqSignatures`); omitted by default with `r`/`s`/`v`/`yParity` set to zero sentinels for Ethereum compatibility |
 
 Standard quantities, pending/null fields, and authorization entries follow Viem formatting. Ordinary Ethereum responses retain stock formatting and have no Seismic selector. Hash-only blocks remain arrays of hashes. A Seismic response missing the mandatory selector is rejected, not silently defaulted to Auto.
 
@@ -118,20 +118,48 @@ The standalone helper requires an explicit `tx.gas` and preserves it; it does **
 
 ## Automatic gas limits
 
-When `gas` is omitted on a shielded write, the SDK signs a separate read-only estimation twin, asks the node for its `estimate`, then sets the final transaction's gas limit to:
+When `gas` is omitted on a shielded write, the SDK signs a separate read-only estimation twin (the same call, encrypted again under a fresh encryption nonce with `signedRead: true`), asks the node for the twin's `estimate`, then sets the final transaction's gas limit to:
 
 ```text
-max(estimate + max(0, wire.intrinsic − plain.intrinsic), max(wire.intrinsic, wire.floor))
+max(estimate + max(0, actual.intrinsic − twin.intrinsic), max(actual.intrinsic, actual.floor))
 ```
 
-- `plain.intrinsic` is the intrinsic gas of the **plaintext calldata**.
-- `wire.intrinsic` and `wire.floor` are the intrinsic gas and the calldata gas floor of the **final write ciphertext**, not of the separately encrypted estimation request.
+- `twin.intrinsic` is the intrinsic gas of the **estimation twin's ciphertext**, which is what the node metered.
+- `actual.intrinsic` and `actual.floor` are the intrinsic gas and the calldata gas floor of the **final write ciphertext**.
 
-The first term tops the estimate up by the extra intrinsic gas the ciphertext costs over the plaintext (it is 16 bytes longer and almost all nonzero), so the execution gas is still there after the wire bytes are charged. The second term is the encrypted-input admission minimum.
+The node meters a signed estimate on the signed ciphertext, exactly as the pool and block execution meter a transaction, so `estimate` already pays for the twin's bytes and signature. The write's ciphertext has the same length as the twin's but different bytes, so its count of zero and nonzero bytes, and with it its gas, can differ slightly. The first term raises the estimate by whatever the write costs beyond the twin before execution starts (including `25,000` per authorization, which only the write carries) and never lowers it. The second term is the minimum the pool and the EVM accept for the write. When twin and write cost the same, the limit is the node's estimate, with nothing added.
 
-Intrinsic gas is `21,000` (`53,000` plus `2` per 32-byte initcode word for a contract creation) plus `4` per calldata token plus `25,000` per authorization; the floor is `21,000` plus `10` per token. A zero byte is one token, a nonzero byte four. This mirrors the current Seismic pool, which uses Prague intrinsic gas and the calldata gas floor; Seismic ignores access-list charges. For post-quantum (ML-DSA-65) accounts, both also include `TX_SIGNATURE_GAS` (84,176 gas, at 16 gas per byte of the public key and signature); classical ECDSA accounts pay `0` extra signature gas. This bound is conservative on pre-Prague nodes. It prevents cheap plaintext executions from being rejected because their encrypted input has a higher admission minimum.
+{% hint style="warning" %}
+This requires a node that meters the signed ciphertext on signed `eth_estimateGas`. A node that meters the decrypted plaintext returns an estimate that is too low for this formula, because a ciphertext is 16 bytes longer than its plaintext and almost all nonzero; against such a node, pass `gas` explicitly.
+{% endhint %}
 
-An explicit `gas` value is preserved, even if the node will reject it as too low. Raising the automatically selected limit can increase the upfront fee reserve, but does not itself charge the full limit. Signed calls and transparent transaction paths are unchanged.
+Intrinsic gas is `21,000` (`53,000` plus `2` per 32-byte initcode word for a contract creation) plus `4` per calldata token plus `25,000` per authorization; the floor is `21,000` plus `10` per token. A zero byte is one token, a nonzero byte four. This mirrors the current Seismic pool, which uses Prague intrinsic gas and the calldata gas floor; Seismic ignores access-list charges. For post-quantum (ML-DSA-65) accounts, both also include `TX_SIGNATURE_GAS` (84,176 gas, at 16 gas per byte of the public key and signature); classical ECDSA accounts pay `0` extra signature gas. Each side is metered with the signature gas of the account that signs it. This bound is conservative on pre-Prague nodes.
+
+A transparent `sendTransaction` from a local account is estimated through the same encrypted twin, so that the node can authenticate the sender, but is sent with its plaintext calldata. Its limit comes from the same formula, with the plaintext calldata as `actual`.
+
+The two exported helpers behind this take the signature gas explicitly; there is no default, since either default would be wrong by 84,176 gas for one of the two schemes:
+
+```typescript
+import {
+  TX_SIGNATURE_GAS,
+  gasLimitFromTwinEstimate,
+  isPqAccount,
+  seismicPoolGasMinimum,
+} from "seismic-viem";
+
+const signatureGas = isPqAccount(account) ? TX_SIGNATURE_GAS : 0n;
+
+// max(intrinsic, floor) of the bytes a transaction carries on the wire.
+const minimum = seismicPoolGasMinimum(ciphertext, false, 0, signatureGas);
+
+const gas = gasLimitFromTwinEstimate({
+  estimate, // eth_estimateGas of the twin
+  twin: { data: twinCiphertext, create: false, authorizations: 0, signatureGas },
+  actual: { data: ciphertext, create: false, authorizations: 0, signatureGas },
+});
+```
+
+An explicit `gas` value is preserved, even if the node will reject it as too low. Raising the automatically selected limit can increase the upfront fee reserve, but does not itself charge the full limit. Signed calls are unchanged.
 
 ## Public signed metadata
 

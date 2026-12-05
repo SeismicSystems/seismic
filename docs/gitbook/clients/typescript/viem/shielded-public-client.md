@@ -128,7 +128,7 @@ All standard viem `PublicActions` are available directly on the client:
 
 ### Post-Quantum Signatures in Transaction & Block Lookups (`includePqSignatures`)
 
-By default, `eth_getBlockByNumber`, `eth_getBlockByHash`, `eth_getTransactionByHash`, `eth_getTransactionByBlockHashAndIndex`, and `eth_getTransactionByBlockNumberAndIndex` remain strictly Ethereum-compatible: for ML-DSA-65 transactions they emit zero sentinel signature fields (`r: "0x0"`, `s: "0x0"`, `v: "0x0"`, `yParity: "0x0"`) and omit `signatureScheme`, `publicKey`, and `signature` (avoiding schema breaks for standard indexers and ~10.5 KB/tx JSON bloat).
+By default, `eth_getBlockByNumber`, `eth_getBlockByHash`, `eth_getTransactionByHash`, `eth_getTransactionByBlockHashAndIndex`, and `eth_getTransactionByBlockNumberAndIndex` remain strictly Ethereum-compatible: for ML-DSA-65 transactions they emit zero sentinel signature fields (`r: "0x0"`, `s: "0x0"`, `v: "0x0"`, `yParity: "0x0"`) and omit `signatureScheme`, `pqPublicKey`, and `pqSignature` (avoiding schema breaks for standard indexers and ~10.5 KB/tx JSON bloat).
 
 To inspect full ML-DSA-65 signatures, pass the optional trailing `includePqSignatures: true` boolean parameter to those RPC methods, or use the typed helpers exported from `seismic-viem`:
 
@@ -141,7 +141,7 @@ import {
 // Calls eth_getTransactionByHash(hash, true)
 const tx = await getTransactionWithPqSignature(publicClient, { hash: txHash });
 if (tx?.signatureScheme === "ml-dsa-65") {
-  console.log(tx.publicKey, tx.signature);
+  console.log(tx.pqPublicKey, tx.pqSignature);
 }
 
 // Calls eth_getBlockByNumber(blockNumber, true, true)
@@ -151,7 +151,9 @@ const block = await getBlockWithPqSignatures(publicClient, {
 });
 ```
 
-When `includePqSignatures: true` is passed, ML-DSA-65 transactions include `{ signatureScheme: "ml-dsa-65", publicKey: "0x...", signature: "0x..." }` alongside the zero `r`/`s`/`v`/`yParity` sentinel fields. Classical ECDSA transactions always return their normal `r`/`s`/`v`/`yParity` fields.
+When `includePqSignatures: true` is passed, ML-DSA-65 transactions include `{ signatureScheme: "ml-dsa-65", pqPublicKey: "0x...", pqSignature: "0x..." }` alongside the zero `r`/`s`/`v`/`yParity` sentinel fields. Classical ECDSA transactions always return their normal `r`/`s`/`v`/`yParity` fields.
+
+The key and the signature are deliberately not named `publicKey` / `signature`: generic Ethereum tooling (for example ethers v6 `formatTransactionResponse`) parses any `signature` key on a transaction object as a 64/65-byte ECDSA signature and throws on anything else.
 
 ## `getStorageAt` Disabled
 
