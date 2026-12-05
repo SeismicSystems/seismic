@@ -10,6 +10,7 @@ import {
   keccak256,
   serializeTransaction,
   sliceHex,
+  toHex,
   toRlp,
 } from 'viem'
 import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts'
@@ -65,6 +66,8 @@ const { signer, tee } = vectors
 
 const ANVIL_ECDSA_PRIVATE_KEY: Hex =
   '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'
+const SECP256K1_N =
+  0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
 const ANVIL_ECDSA_MNEMONIC =
   'test test test test test test test test test test test junk'
 
@@ -294,6 +297,29 @@ describe('PQ accounts and isPqAccount', () => {
       'cannot be post-quantum signed'
     )
   })
+
+  test('appendPqSignature rejects a wrong unsigned field count', () => {
+    const pk = signer.publicKey
+    const sig = bytesToHex(new Uint8Array(TX_SIGNATURE_LENGTH))
+    const unsigned = serializeTransaction({
+      type: 'eip1559',
+      chainId: 31337,
+      nonce: 0,
+      maxFeePerGas: 1n,
+      gas: 105_176n,
+      to: signer.address,
+    })
+    const signed = appendPqSignature(unsigned, pk, sig)
+    // An already signed transaction must not receive a second signature list.
+    expect(() => appendPqSignature(signed, pk, sig)).toThrow(
+      'Invalid transaction field count'
+    )
+    const fields = fromRlp(sliceHex(unsigned, 1), 'hex') as Hex[]
+    const truncated = concatHex(['0x02', toRlp(fields.slice(0, -1))])
+    expect(() => appendPqSignature(truncated, pk, sig)).toThrow(
+      'Invalid transaction field count'
+    )
+  })
 })
 
 describe('Dual parser (parseSeismicSignedTransaction) with ECDSA', () => {
@@ -347,6 +373,53 @@ describe('Dual parser (parseSeismicSignedTransaction) with ECDSA', () => {
       expect(parsed.signatureScheme).toBe('ecdsa')
       expect(parsed.valid).toBe(true)
       expect(parsed.from).toBe(ecdsa.address)
+    }
+  })
+
+  test('rejects high-S (malleated) ECDSA signatures like the node does', async () => {
+    const base = {
+      chainId: 31337,
+      nonce: 1,
+      gas: 21_000n,
+      to: ecdsa.address,
+      value: 123n,
+    }
+    for (const tx of [
+      { ...base, type: 'legacy' as const, gasPrice: 1n },
+      {
+        ...base,
+        type: 'eip1559' as const,
+        maxFeePerGas: 2n,
+        maxPriorityFeePerGas: 1n,
+      },
+    ]) {
+      const signed = await ecdsa.signTransaction(tx)
+      const typed = tx.type !== 'legacy'
+      const fields = fromRlp(
+        typed ? sliceHex(signed, 1) : signed,
+        'hex'
+      ) as Hex[]
+      const [parity, r, s] = fields.slice(-3)
+      // (r, n - s) with the recovery bit flipped recovers the same signer.
+      const highS = toHex(SECP256K1_N - BigInt(s))
+      const flippedParity = typed
+        ? parity === '0x'
+          ? '0x01'
+          : '0x'
+        : toHex(
+            BigInt(parity) % 2n === 0n
+              ? BigInt(parity) - 1n
+              : BigInt(parity) + 1n
+          )
+      const body = toRlp([...fields.slice(0, -3), flippedParity, r, highS])
+      const malleated = typed ? concatHex([sliceHex(signed, 0, 1), body]) : body
+      expect(malleated).not.toBe(signed)
+
+      expect(parseSeismicSignedTransaction(signed).from).toBe(ecdsa.address)
+      const parsed = parseSeismicSignedTransaction(malleated)
+      expect(parsed.signatureScheme).toBe('ecdsa')
+      expect(parsed.valid).toBe(false)
+      expect(parsed.from).toBeUndefined()
     }
   })
 
