@@ -65,18 +65,18 @@ seismic-tee-admission = { path = "admission" }
 # seismic-crypto. Every rule the network's identity depends on has exactly one
 # implementation, and linking it rather than reimplementing it is what keeps
 # the CLI's answer and a node's answer the same answer.
-seismic-crypto = { git = "https://github.com/SeismicSystems/enclave.git", rev = "cdbf794e7c1a02aa452aec139f25d40b4ad127fa" }
-seismic-network-manifest = { git = "https://github.com/SeismicSystems/enclave.git", rev = "cdbf794e7c1a02aa452aec139f25d40b4ad127fa" }
-seismic-manifest = { git = "https://github.com/SeismicSystems/enclave.git", rev = "cdbf794e7c1a02aa452aec139f25d40b4ad127fa" }
-seismic-measurement-admission = { git = "https://github.com/SeismicSystems/enclave.git", rev = "cdbf794e7c1a02aa452aec139f25d40b4ad127fa" }
+seismic-crypto = { git = "https://github.com/SeismicSystems/enclave.git", rev = "84b58727d8a6a056947afc708a9164f85001c272" }
+seismic-network-manifest = { git = "https://github.com/SeismicSystems/enclave.git", rev = "84b58727d8a6a056947afc708a9164f85001c272" }
+seismic-manifest = { git = "https://github.com/SeismicSystems/enclave.git", rev = "84b58727d8a6a056947afc708a9164f85001c272" }
+seismic-measurement-admission = { git = "https://github.com/SeismicSystems/enclave.git", rev = "84b58727d8a6a056947afc708a9164f85001c272" }
 # The enclave runtime's read binding to the MeasurementRegistry. Only a
 # dev-dependency (of network/), for tests/enclave_pin.rs to hold it to this
 # repo's contract artifact; declared here so every enclave rev is in one place.
-seismic-measurement-registry-client = { git = "https://github.com/SeismicSystems/enclave.git", rev = "cdbf794e7c1a02aa452aec139f25d40b4ad127fa" }
-seismic-verify-quote = { git = "https://github.com/SeismicSystems/enclave.git", rev = "cdbf794e7c1a02aa452aec139f25d40b4ad127fa" }
+seismic-measurement-registry-client = { git = "https://github.com/SeismicSystems/enclave.git", rev = "84b58727d8a6a056947afc708a9164f85001c272" }
+seismic-verify-quote = { git = "https://github.com/SeismicSystems/enclave.git", rev = "84b58727d8a6a056947afc708a9164f85001c272" }
 # The schema of the config POSTed to tdx-init, as the type tdx-init itself
 # deserializes: a field it would reject fails to compile here.
-tdx-init-config = { git = "https://github.com/SeismicSystems/enclave.git", rev = "cdbf794e7c1a02aa452aec139f25d40b4ad127fa" }
+tdx-init-config = { git = "https://github.com/SeismicSystems/enclave.git", rev = "84b58727d8a6a056947afc708a9164f85001c272" }
 
 # The 20- and 32-byte words the registry gate compares — genesis storage
 # slots and the compile report's — and keccak256 over the registry's runtime
