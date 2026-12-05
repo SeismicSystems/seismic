@@ -40,6 +40,11 @@ pub fn is_bare_hex(s: &str, nbytes: usize) -> bool {
 }
 
 /// Whether a variable-width key is encoded as nonempty bare lowercase hex.
+///
+/// The spelling only, for a record read back from an archive: a committed
+/// founding archive keeps the candidate width of its day (33 bytes before the
+/// KEM) and must still replay. A candidate a node serves is held to the KEM's
+/// key width where it comes in, `node harvest`'s quote fetch.
 pub fn is_key_hex(s: &str) -> bool {
     !s.is_empty() && is_bare_hex(s, s.len() / 2)
 }
