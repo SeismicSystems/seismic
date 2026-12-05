@@ -63,14 +63,14 @@ export const testTypedDataIncludesAuthorizationListHash = async () => {
     signedRead: false,
   }
 
-  // PQ account returns { signatureScheme: 'ml-dsa-65', publicKey, signature }
+  // PQ account returns { signatureScheme: 'ml-dsa-65', pqPublicKey, pqSignature }
   const pqClient = createWalletClient({
     account: pqAccount,
     transport: http('http://127.0.0.1:8545'),
   })
   const pqSigned = await signSeismicTxTypedData(pqClient, baseTx)
   expect(pqSigned.signature.signatureScheme).toBe('ml-dsa-65')
-  expect(pqSigned.signature.publicKey).toBe(pqAccount.publicKey)
+  expect(pqSigned.signature.pqPublicKey).toBe(pqAccount.publicKey)
   const pqView = pqSigned.typedData as unknown as SeismicTypedDataView
   expect(pqView.types.TxSeismic.at(-1)).toEqual({
     name: 'authorizationListHash',

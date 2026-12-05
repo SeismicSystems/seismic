@@ -1,34 +1,43 @@
 # Gas-payment wire/signing vectors
 
-`gas-payment.json` is a frozen, Rust-generated fixture shared by the TS and Python unit suites. It contains 36 cases: Auto/Native/Token × raw/EIP-712 × zero/leading-zero/max U96 encryption nonce × call/signed-read or create/authorization-list. Input bytes are opaque codec fixtures, not real encrypted application calls. Authorization signatures are synthetic; this is encoding/signing coverage, not execution or broadcast eligibility.
+`gas-payment.json` is a frozen, Rust-generated fixture read by the TypeScript unit suites. It contains 36 cases: Auto/Native/Token × raw/EIP-712 × zero/leading-zero/max U96 encryption nonce × call/signed-read or create/authorization-list. Input bytes are opaque codec fixtures, not real encrypted application calls, and `encapsulatedKey` is a deterministic 1088-byte pattern of the ML-KEM-768 ciphertext width, not a real ciphertext: nothing here is decapsulated or decrypted. Authorization signatures are synthetic; this is encoding/signing coverage, not execution or broadcast eligibility.
 
-The expected unsigned/signed bytes, signing hashes, signatures, and transaction hashes come from current `seismic-alloy-consensus::TxSeismic` and secp256k1, not from either SDK. Unsigned fixture bytes include `0x4a`; Python's `serialize_unsigned` returns bare RLP and its signing hash adds the prefix. Signed fixture bytes and both SDKs' signed serialization include `0x4a`.
+The expected unsigned/signed bytes, signing hashes, signatures, and transaction hashes come from `seismic-alloy-consensus::TxSeismic` and secp256k1, not from either SDK. Unsigned fixture bytes include `0x4a`. Signed fixture bytes and the SDKs' signed serialization include `0x4a`.
+
+The signatures in the fixture are ECDSA (deterministic, RFC 6979). `signingHash` is scheme-independent, so it is also the digest an ML-DSA-65 signature is made over; ML-DSA-65 signatures themselves are randomized and are not part of the fixture. SDK tests sign with ML-DSA-65 and verify the result over `signingHash`.
+
+## Legacy pre-PQ fixture
+
+`gas-payment-legacy-ecdh.json` is the previous, pre-PQ fixture, byte for byte: a 33-byte compressed secp256k1 `encryptionPubkey` and the EIP-712 schema that names it. Current nodes reject that format. It is kept only for the Python client (`clients/py`), which has not been ported to ML-KEM yet and whose unit tests (`tests/test_gas_payment.py`, `tests/test_transaction_response.py`) still check that encoding. It cannot be regenerated with the generator in this directory. Delete it when the Python client is ported and reads `gas-payment.json`.
 
 ## Provenance
 
-Source checkout HEAD was `19bade73ce734817bac4cdd129487ad9363c3c50`, with uncommitted mandatory-selector changes. The source hashes below, rather than HEAD alone, identify the implementation used:
+`gas-payment.json` was generated with `seismic-alloy` at git revision `1cba9e5ed3195e3b4dd40551c22004ddd8f1fbff`, as pinned in `generator.Cargo.toml`, with that revision's `Cargo.lock`.
 
 | File | SHA-256 |
 | --- | --- |
-| `seismic-alloy/crates/consensus/src/transaction/seismic.rs` | `24158555400d2a5c5bb502256baf8d996cda5dbf605cb188c42ff5b9d2852af9` |
-| `seismic-alloy/crates/consensus/src/transaction/gas_payment.rs` | `6c196736ffbd734ec87ead6645c9cf0e43259617dc2928e9dccf5c5243126bee` |
-| `gas-payment-generator.rs` | `3366c78e4d5085f24b3651a7d282eec5e4d1c5ba9567a0fa7b9cbaf2fc498940` |
-| `gas-payment.json` | `18e369680d0fe65733605200519237d02f9dcd6a9d42ca6a59ca992a9916ae77` |
+| `gas-payment-generator.rs` | `fbfc42ca3b05b696df56b691939f91471a94062536d7562af91facdfa883b7fd` |
+| `generator.Cargo.toml` | `5b50b02037bcdf58426b0a5c32954c85da84f8781588013481950106f231ca78` |
+| `gas-payment.json` | `946e552865ce90e21658c67a8134aa6d840667aa1db10a10530df25d3d09df17` |
+| `gas-payment-legacy-ecdh.json` | `18e369680d0fe65733605200519237d02f9dcd6a9d42ca6a59ca992a9916ae77` |
 
-The generator also verifies Rust signed-RLP round trips, rejects missing raw/JSON/typed selectors and malformed typed selectors, and checks typed-data decoding. Typed data carries only the authorization-list **hash**, not its tuples: decoding alone does not reconstruct a nonempty authorization list. The fixture checks the hash commitment and raw tuples, not live typed-envelope authorization transport.
+The generator also verifies Rust signed-RLP round trips, rejects an encapsulated key of any other width (including the pre-PQ 33 bytes), rejects missing raw/JSON/typed selectors and malformed typed selectors, and checks typed-data decoding and that the EIP-712 digest is the signing hash. Typed data carries only the authorization-list **hash**, not its tuples: decoding alone does not reconstruct a nonempty authorization list. The fixture checks the hash commitment and raw tuples, not live typed-envelope authorization transport.
 
 ## Regeneration
 
-Do not regenerate automatically during SDK tests. Use an isolated Cargo package, with `gas-payment-generator.rs` copied to `src/main.rs` and `generator.Cargo.toml` copied to `Cargo.toml`. Replace `@SEISMIC_ALLOY_ROOT@` with the absolute path of the reviewed seismic-alloy checkout. The manifest reproduces the dependency versions and core/enclave patches used here; it is a local test tool, not a release dependency pin.
+Do not regenerate automatically during SDK tests. All inputs are fixed, so the output is reproducible byte for byte. Use an isolated Cargo package **outside any Cargo workspace or directory with a `.cargo/config.toml`** (so no local path patches apply), with `gas-payment-generator.rs` copied to `src/main.rs` and `generator.Cargo.toml` copied to `Cargo.toml`. To build with the dependency versions the pinned revision was tested with, also copy that revision's `Cargo.lock` next to the manifest; Cargo prunes it to what the generator needs. To move to another seismic-alloy revision, change `rev` in `generator.Cargo.toml` and bring its `[patch.crates-io]` entries in line with that revision's workspace manifest. The manifest is a local test tool, not a release dependency pin.
 
 ```sh
-CARGO_BUILD_JOBS=1 cargo run --manifest-path /tmp/gas-sdk-vectors/Cargo.toml --offline --quiet > /tmp/gas-payment.json
+mkdir -p /tmp/gas-sdk-vectors/src
+cp gas-payment-generator.rs /tmp/gas-sdk-vectors/src/main.rs
+cp generator.Cargo.toml /tmp/gas-sdk-vectors/Cargo.toml
+cargo run --manifest-path /tmp/gas-sdk-vectors/Cargo.toml --quiet > /tmp/gas-payment.json
 ```
 
-Review source hashes, compare all expected outputs, then deliberately replace the frozen JSON and update provenance. Never bless SDK output as the Rust authority.
+Compare all expected outputs, then deliberately replace the frozen JSON and update provenance. Never bless SDK output as the Rust authority.
 
 ## Verification
 
-From `clients/ts`: `bun run viem:unit:test`. From `clients/py`: `uv run pytest tests/test_gas_payment.py`.
+From `clients/ts`: `bun run viem:unit:test` and `bun run encrypt:test`. From `clients/py` (legacy fixture): `uv run pytest tests/test_gas_payment.py tests/test_transaction_response.py`.
 
 Tests compare canonical bytes, hashes, and signatures; tampered selectors recover a different signer. Signature JSON hex is quantity-form in Rust and fixed-width in viem, so compare numeric values/padded signatures rather than requiring their original hex spelling to match. Encryption/AAD retain the fixed-width nonce; only transaction RLP encodes its minimal integer.
