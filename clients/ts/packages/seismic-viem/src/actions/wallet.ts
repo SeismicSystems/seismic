@@ -4,12 +4,15 @@ import type {
   Chain,
   ContractFunctionArgs,
   ContractFunctionName,
+  DeployContractParameters,
+  DeployContractReturnType,
   ReadContractReturnType,
   SendTransactionParameters,
   SendTransactionReturnType,
   Transport,
   WriteContractReturnType,
 } from 'viem'
+import { encodeDeployData } from 'viem'
 
 import { ShieldedWalletClient } from '@sviem/client.ts'
 import type {
@@ -89,6 +92,17 @@ export type ShieldedWalletActions<
     args: SendTransactionParameters<TChain, TAccount, TChainOverride> &
       GasPaymentOptions
   ) => Promise<SendTransactionReturnType>
+  // Overridden too: viem's `deployContract` calls its own `sendTransaction`
+  // directly, bypassing the override above. A deployment is a transparent
+  // write like any other, so it is sent through the same path. An unsigned
+  // estimate is not enough for it: the node cannot know that an ML-DSA-65
+  // account will sign, so it leaves out the gas of that key and signature.
+  deployContract: <
+    const TAbi extends Abi | readonly unknown[],
+    TChainOverride extends Chain | undefined = undefined,
+  >(
+    args: DeployContractParameters<TAbi, TChain, TAccount, TChainOverride>
+  ) => Promise<DeployContractReturnType>
   writeContract: <
     TAbi extends Abi | readonly unknown[],
     TFunctionName extends ContractFunctionName<TAbi, 'payable' | 'nonpayable'>,
@@ -254,13 +268,38 @@ export const shieldedWalletActions = <
 >(
   client: ShieldedWalletClient<TTransport, TChain, TAccount>
 ): ShieldedWalletActions<TChain, TAccount> => {
+  const sendTransaction: ShieldedWalletActions<
+    TChain,
+    TAccount
+  >['sendTransaction'] = (args) =>
+    sendTransparentTransaction(
+      client as unknown as Parameters<typeof sendTransparentTransaction>[0],
+      args as unknown as Parameters<typeof sendTransparentTransaction>[1]
+    )
+  // `client` is the client as it was before these actions extend it, so its
+  // own `sendTransaction` is still viem's, with an unsigned gas estimate. The
+  // actions below that end in a transparent send get the override instead.
+  const transparentClient = {
+    ...client,
+    sendTransaction,
+  } as unknown as typeof client
   return {
-    sendTransaction: (args) =>
-      sendTransparentTransaction(
-        client as unknown as Parameters<typeof sendTransparentTransaction>[0],
-        args as unknown as Parameters<typeof sendTransparentTransaction>[1]
-      ),
-    writeContract: (args) => smartWriteContract(client, args),
+    sendTransaction,
+    deployContract: (args) => {
+      const {
+        abi,
+        args: constructorArgs,
+        bytecode,
+        ...request
+      } = args as unknown as DeployContractParameters
+      return sendTransaction({
+        ...request,
+        // As viem does: an EIP-7702 transaction cannot omit `to`.
+        ...(request.authorizationList ? { to: null } : {}),
+        data: encodeDeployData({ abi, args: constructorArgs, bytecode }),
+      } as unknown as Parameters<typeof sendTransaction>[0])
+    },
+    writeContract: (args) => smartWriteContract(transparentClient, args),
     swriteContract: (args, securityParams) =>
       shieldedWriteContract(
         client as unknown as Parameters<typeof shieldedWriteContract>[0],
@@ -269,7 +308,9 @@ export const shieldedWalletActions = <
       ),
     twriteContract: (args) =>
       transparentWriteContract(
-        client as unknown as Parameters<typeof transparentWriteContract>[0],
+        transparentClient as unknown as Parameters<
+          typeof transparentWriteContract
+        >[0],
         args as unknown as Parameters<typeof transparentWriteContract>[1]
       ),
     dwriteContract: (args, securityParams) => {
