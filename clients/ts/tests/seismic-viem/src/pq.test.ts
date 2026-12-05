@@ -13,6 +13,7 @@ import {
   keccak256,
   numberToHex,
   parseTransaction,
+  recoverAddress,
   serializeTransaction,
   sliceHex,
   toHex,
@@ -254,6 +255,80 @@ for (const name of ['shieldedWrite', 'signedRead'] as const) {
         )
       })
     }
+  })
+}
+
+const typedWrites: (StandardVector & {
+  name: string
+  plaintextCalldata: Hex
+})[] = JSON.parse(
+  readFileSync(
+    new URL('../fixtures/pq-typed-writes.json', import.meta.url),
+    'utf8'
+  )
+)
+
+for (const vector of typedWrites) {
+  test(`Rust/TS encrypted EIP-712 write: ${vector.name}`, async () => {
+    const parsed = parseSeismicSignedTransaction(vector.raw)
+    expect(parsed.valid).toBe(true)
+    expect(parsed.from).toBe(vector.sender)
+    expect(keccak256(vector.raw)).toBe(vector.txHash)
+    const fields = fromRlp(sliceHex(parsed.unsigned, 1), 'hex') as Hex[]
+    expect(num(fields[9])).toBe(2n)
+    if (parsed.signatureScheme === 'ml-dsa-65') {
+      expect(fields[5]).toBe('0x') // CREATE
+      expect(fields[4] as unknown as Hex[]).toEqual([
+        '0x02',
+        '0x0000000000000000000000000000000000000021',
+      ])
+      expect(
+        txSignatureScheme.verify(
+          hexToBytes(parsed.signature),
+          hexToBytes(vector.signingHash),
+          hexToBytes(parsed.publicKey)
+        )
+      ).toBe(true)
+    } else {
+      expect(fields[14]).toHaveLength(1)
+      expect(
+        await recoverAddress({
+          hash: vector.signingHash,
+          signature: {
+            r: toHex(num(parsed.r), { size: 32 }),
+            s: toHex(num(parsed.s), { size: 32 }),
+            yParity: parsed.yParity,
+          },
+        })
+      ).toBe(vector.sender)
+    }
+    const shared = txKem.decapsulate(
+      hexToBytes(fields[7]),
+      txKem.keygen(hexToBytes(tee.seed)).secretKey
+    )
+    const aad = encodeSeismicMetadataAsAAD({
+      sender: vector.sender,
+      legacyFields: {
+        chainId: Number(num(fields[0])),
+        nonce: Number(num(fields[1])),
+        to: fields[5] === '0x' ? null : fields[5],
+        value: num(fields[6]),
+      },
+      seismicElements: {
+        encapsulatedKey: fields[7],
+        encryptionNonce: fields[8],
+        messageVersion: 2,
+        recentBlockHash: fields[10],
+        expiresAtBlock: num(fields[11]),
+        signedRead: false,
+      },
+    })
+    const aes = new AesGcmCrypto(
+      deriveAesKey(bytesToHex(shared).slice(2), AesKeyDomain.TxRequest)
+    )
+    expect(await aes.decrypt(fields[13], num(fields[8]), aad)).toBe(
+      vector.plaintextCalldata
+    )
   })
 }
 
@@ -1058,8 +1133,13 @@ describe('PQ edge cases', () => {
           for (const authorizations of [0, 2]) {
             for (const twinData of compositions) {
               for (const actualData of compositions) {
-                // The SDK's twin never carries an authorization list.
-                const twin = shape(twinData, create, signatureGas)
+                // Exercise changes in wire bytes and signature overhead.
+                const twin = shape(
+                  twinData,
+                  create,
+                  signatureGas,
+                  authorizations
+                )
                 const actual = shape(
                   actualData,
                   create,
@@ -1157,7 +1237,7 @@ describe('PQ edge cases', () => {
           actual: shape(`0x${'ff'.repeat(10)}${'00'.repeat(90)}`, false, 0n),
         })
       ).toBe(1_000_120n)
-      // An authorization list is on the write only: 25,000 per tuple.
+      // Reconciling different lists still charges each additional tuple.
       expect(
         gasLimitFromTwinEstimate({
           estimate: 1_000_000n,
@@ -1369,6 +1449,41 @@ describe('client of a node without an ML-KEM-768 key', () => {
 // `sendTransaction` override, which estimates gas with the signer known. An
 // unsigned estimate (what viem's actions do by themselves) leaves out the
 // signature gas of an ML-DSA-65 account, and the pool rejects the transaction.
+test('shielded writes preserve ECDSA authorizations and sign the twin with the selected account', async () => {
+  const { create, calls } = mockNode(
+    tee.encapsulationKey,
+    privateKeyToPqAccount(signer.seed)
+  )
+  const client = await create()
+  const auth = await ecdsa.experimental_signAuthorization({
+    chainId: sanvil.id,
+    contractAddress: TO,
+    nonce: 1,
+  })
+  await client.sendShieldedTransaction({
+    account: ecdsa,
+    to: TO,
+    data: '0x1234',
+    maxFeePerGas: 2n,
+    maxPriorityFeePerGas: 1n,
+    authorizationList: [auth],
+  })
+  const twin = calls.find(({ method }) => method === 'eth_estimateGas')
+    ?.params?.[0] as Hex
+  const estimate = parseSeismicSignedTransaction(twin)
+  expect(estimate.from).toBe(ecdsa.address)
+  const twinFields = fromRlp(sliceHex(estimate.unsigned, 1), 'hex') as Hex[]
+  expect(twinFields[12]).toBe('0x01')
+  expect(twinFields[14]).toHaveLength(1)
+  const raw = calls.find(({ method }) => method === 'eth_sendRawTransaction')
+    ?.params?.[0] as Hex
+  const parsed = parseSeismicSignedTransaction(raw)
+  expect(parsed.from).toBe(ecdsa.address)
+  const fields = fromRlp(sliceHex(parsed.unsigned, 1), 'hex') as Hex[]
+  expect(fields[14]).toHaveLength(1)
+  expect(num(fields[9])).toBe(2n)
+})
+
 describe('wallet-client transparent writes are estimated with their signer', () => {
   const abi = [
     {
