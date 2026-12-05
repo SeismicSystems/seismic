@@ -60,7 +60,7 @@ def pytest_report_header() -> str:
 # Constants
 # ---------------------------------------------------------------------------
 
-# Anvil account #0; explicitly funded by the shared reth test genesis.
+# Anvil account #0; funded by the shared reth test genesis.
 DEV_PRIVATE_KEY_HEX: str = (
     "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 )
@@ -190,8 +190,8 @@ def _start_reth(port: int) -> _StartResult:
         "--dev",
         "--dev.block-max-transactions",
         "1",
-        # --dev enables mining, not account funding. Production dev genesis
-        # deliberately leaves the public Anvil keys unfunded.
+        # --dev enables mining, not account funding. The shared genesis funds
+        # the signer whatever the binary's built-in dev genesis does.
         "--chain",
         str(RETH_TEST_GENESIS),
         # HTTP RPC
