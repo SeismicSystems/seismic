@@ -17,6 +17,7 @@ import {
   AccountNotFoundError,
   AccountTypeNotSupportedError,
 } from '@sviem/error/account.ts'
+import { EncryptionUnavailableError } from '@sviem/error/encryption.ts'
 import { TX_SIGNATURE_GAS, gasLimitFromTwinEstimate } from '@sviem/tx/gas.ts'
 import type { GasPayment } from '@sviem/tx/gasPayment.ts'
 import { normalizeGasPayment } from '@sviem/tx/gasPayment.ts'
@@ -305,7 +306,11 @@ export async function sendShieldedTransaction<
       type: (account as any)?.type,
     })
   } catch (err) {
-    if (err instanceof AccountTypeNotSupportedError) throw err
+    if (
+      err instanceof AccountTypeNotSupportedError ||
+      err instanceof EncryptionUnavailableError
+    )
+      throw err
     throw getTransactionError(err as BaseError, {
       ...parameters,
       account,
