@@ -487,8 +487,8 @@ for (const messageVersion of [2, 3]) {
     expect(signature.signatureScheme).toBe('ml-dsa-65')
     const raw = appendPqSignature(
       unsigned,
-      signature.publicKey,
-      signature.signature
+      signature.pqPublicKey,
+      signature.pqSignature
     )
     expect(parsePqSignedTransaction(raw).from).toBe(account.address)
     const direct = await account.signTransaction(tx, {
@@ -936,8 +936,8 @@ describe('PQ edge cases', () => {
       const { signature } = await signSeismicTxTypedData(client, tx)
       const raw = appendPqSignature(
         unsigned,
-        signature.publicKey,
-        signature.signature
+        signature.pqPublicKey,
+        signature.pqSignature
       )
       const parsed = parsePqSignedTransaction(raw)
       expect(parsed.valid).toBe(true)
@@ -992,8 +992,8 @@ describe('PQ edge cases', () => {
         const { signature } = await signSeismicTxTypedData(client, tx)
         const signed = appendPqSignature(
           unsigned,
-          signature.publicKey,
-          signature.signature
+          signature.pqPublicKey,
+          signature.pqSignature
         )
         const parsed = parsePqSignedTransaction(signed)
         expect(parsed.valid).toBe(true)
