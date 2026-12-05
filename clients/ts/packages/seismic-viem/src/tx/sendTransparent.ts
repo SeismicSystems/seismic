@@ -173,21 +173,21 @@ export async function sendTransparentTransaction<
         const gasPrice_ = (request.gasPrice ??
           request.maxFeePerGas ??
           (await client.getGasPrice())) as bigint
-        const estimate = await estimateShieldedGas(client, {
+        const { estimate, signatureGas } = await estimateShieldedGas(client, {
+          account,
+          authorizationList,
           encryptedData,
           metadata,
           gasPrice: gasPrice_,
           gasPayment: { type: 'auto' },
         })
-        // The twin is signed by `client.account` (see `estimateShieldedGas`),
-        // the transparent transaction by `account`.
         return gasLimitFromTwinEstimate({
           estimate,
           twin: {
             data: encryptedData,
             create: to == null,
-            authorizations: 0,
-            signatureGas: isPqAccount(client.account) ? TX_SIGNATURE_GAS : 0n,
+            authorizations: authorizationList?.length ?? 0,
+            signatureGas,
           },
           actual: {
             data: data ?? '0x',

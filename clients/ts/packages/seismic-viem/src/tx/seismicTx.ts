@@ -15,6 +15,7 @@ import type {
   TransactionSerializableEIP7702,
   TransactionSerializableLegacy,
 } from 'viem'
+import type { SignedAuthorizationList } from 'viem/experimental'
 
 import type { GasPayment } from '@sviem/tx/gasPayment.ts'
 import { gasPaymentRlp, normalizeGasPayment } from '@sviem/tx/gasPayment.ts'
@@ -154,14 +155,7 @@ export type TxSeismic = {
   expiresAtBlock: bigint
   signedRead: boolean
   authorizationListHash?: Hex
-  authorizationList?: {
-    chainId: bigint
-    contractAddress: `0x${string}`
-    nonce: bigint
-    yParity: number
-    r: `0x${string}`
-    s: `0x${string}`
-  }[]
+  authorizationList?: SignedAuthorizationList<number | bigint>
 }
 
 const authorizationListRlpItems = (
@@ -171,9 +165,7 @@ const authorizationListRlpItems = (
     auth.chainId ? toHex(auth.chainId) : '0x',
     auth.contractAddress,
     auth.nonce ? toHex(auth.nonce) : '0x',
-    auth.yParity ? toHex(auth.yParity) : '0x',
-    hexToBigInt(auth.r) ? toHex(hexToBigInt(auth.r)) : '0x',
-    hexToBigInt(auth.s) ? toHex(hexToBigInt(auth.s)) : '0x',
+    ...toYParitySignatureArray({}, auth),
   ])
 
 export const encodeAuthorizationList = (
