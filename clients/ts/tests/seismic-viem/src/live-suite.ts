@@ -11,7 +11,9 @@
  *    writes, signed reads, signed gas estimates), so an ML-KEM node.
  *
  * Everything under a post-quantum signing method also needs a node that
- * accepts ML-DSA-65 signatures and funds the post-quantum dev accounts.
+ * accepts ML-DSA-65 signatures and funds the post-quantum dev accounts. Those
+ * methods run `PQ_TRANSPARENT` and `PQ_SHIELDED` as well: what only a
+ * transaction signed with ML-DSA-65 can show.
  */
 import { beforeAll, describe, expect, test } from 'bun:test'
 import type { Account, Chain } from 'viem'
@@ -51,6 +53,10 @@ import {
   testWriteWithExplicitGasSkipsEstimation,
   testWriteWithoutExplicitGasSucceeds,
 } from '@sviem-tests/tests/estimateGas.ts'
+import {
+  testPqSignatureLookups,
+  testPqSignatureLookupsSeismic,
+} from '@sviem-tests/tests/pqSignatureLookups.ts'
 import {
   testAesGcm,
   testEcdh,
@@ -554,6 +560,26 @@ const SHIELDED: SignerTest[] = [
   },
 ]
 
+/** Under a post-quantum signing method only, next to `TRANSPARENT`. */
+const PQ_TRANSPARENT: SignerTest[] = [
+  {
+    group: 'ML-DSA-65 signature lookups',
+    name: 'includePqSignatures returns the key and signature of an EIP-1559 tx',
+    scope: 'signing',
+    run: testPqSignatureLookups,
+  },
+]
+
+/** Under a post-quantum signing method only, next to `SHIELDED`. */
+const PQ_SHIELDED: SignerTest[] = [
+  {
+    group: 'ML-DSA-65 signature lookups',
+    name: 'includePqSignatures returns the key and signature of a seismic tx',
+    scope: 'signing',
+    run: testPqSignatureLookupsSeismic,
+  },
+]
+
 const SCOPES: Scope[] = ['full', 'signing', 'node-signed']
 
 /** Registers `tests` as `group > name`, keeping their order. */
@@ -573,8 +599,10 @@ const describeGroups = <T extends { group: string; name: string }>(
 /** Runs the shared suite under one signing method. */
 export const describeSigningMethod = (
   node: NodeConnection,
-  { label, account, scope }: SigningMethod
+  method: SigningMethod
 ) => {
+  const { label, account, scope } = method
+  const pq = PQ_SIGNING_METHODS.includes(method)
   const run = async (t: SignerTest) => {
     const { chain, url } = node
     const result = () => t.run({ chain, url, account })
@@ -595,9 +623,15 @@ export const describeSigningMethod = (
 
   describe(label, () => {
     describe('transparent', () =>
-      describeGroups(TRANSPARENT.filter(inScope), run))
+      describeGroups(
+        [...TRANSPARENT, ...(pq ? PQ_TRANSPARENT : [])].filter(inScope),
+        run
+      ))
     describe('shielded (needs ML-KEM)', () =>
-      describeGroups(SHIELDED.filter(inScope), run))
+      describeGroups(
+        [...SHIELDED, ...(pq ? PQ_SHIELDED : [])].filter(inScope),
+        run
+      ))
   })
 }
 

@@ -77,7 +77,7 @@ bun run viem:test         # connects to http://127.0.0.1:8545 by default
 **Suites.** The live tests are written once, in `tests/seismic-viem/src/live-suite.ts`, and run per signing method by two files:
 
 - `live-classic.test.ts` — every classic (secp256k1 ECDSA) signing method: a private key, the test mnemonic, an external signer (`toAccount`) and a node-managed JSON-RPC account. It also holds the `No signer` tests (precompiles, WebSocket, pure helpers).
-- `live-pq.test.ts` — every post-quantum (ML-DSA-65) signing method: a seed (`privateKeyToPqAccount`), the test mnemonic (`mnemonicToPqAccount`), an external signer (`toPqAccount`) and a node-managed JSON-RPC account. It also holds the post-quantum node features (the `0x6B` precompile).
+- `live-pq.test.ts` — every post-quantum (ML-DSA-65) signing method: a seed (`privateKeyToPqAccount`), the test mnemonic (`mnemonicToPqAccount`), an external signer (`toPqAccount`) and a node-managed JSON-RPC account. These methods also run the tests only an ML-DSA-65 transaction can show (the `includePqSignatures` lookups). The file also holds the post-quantum node features (the `0x6B` precompile).
 
 Under each signing method the tests are split by what they need from the node: `transparent` (no encrypted calldata) and `shielded (needs ML-KEM)` (shielded writes, signed reads, signed gas estimates). One method per scheme runs every test; the others run the tests whose requests depend on the signer (see `Scope` in `live-suite.ts`). Both files must pass in full against a current node.
 
@@ -91,7 +91,7 @@ RPC_URL=http://127.0.0.1:8545 bun run --cwd tests/seismic-viem test src/live-cla
 
 **Reth tests** run the binary at `SRETH_BIN` if set (CI sets it to a prebuilt nightly via the monorepo's [setup-sreth action](../../.github/actions/setup-sreth/action.yml)); otherwise the mise task builds and runs the sibling [seismic-reth](https://github.com/SeismicSystems/seismic-reth) checkout at `../../seismic-reth`.
 
-The managed reth test daemon uses `clients/test-genesis/reth.json`, shared with the Python harness, to fund Anvil account zero from block 0. Production `--chain dev` does not fund public Anvil keys. Direct `sreth::start-local` retains its production default; pass `--chain` with the test genesis for manual SDK testing. See [`../test-genesis/README.md`](../test-genesis/README.md) before refreshing the fixture.
+The managed reth test daemon uses `clients/test-genesis/reth.json`, shared with the Python harness: a pinned copy of the seismic-reth dev genesis, which funds the test signers (the Anvil ECDSA accounts and the ML-DSA-65 accounts of the test mnemonic) from block 0. A reth binary built before that genesis does not fund them under `--chain dev`. Direct `sreth::start-local` retains its production default; pass `--chain` with the test genesis for manual SDK testing. See [`../test-genesis/README.md`](../test-genesis/README.md) before refreshing the fixture.
 
 > **Note**: The `seismic-viem-tests` package still exports process management functions (`setupNode`, `buildNode`, etc.) for backward compatibility with seismic-reth and seismic-foundry. These are deprecated and will be removed in a future version.
 

@@ -145,6 +145,11 @@ export {
   testStandardTxTypes,
 } from '@sviem-tests/tests/signingPaths.ts'
 
+export {
+  testPqSignatureLookups,
+  testPqSignatureLookupsSeismic,
+} from '@sviem-tests/tests/pqSignatureLookups.ts'
+
 export { testRngDifferentPersProducesDifferentResults } from '@sviem-tests/tests/rngUniqueness.ts'
 
 export {
