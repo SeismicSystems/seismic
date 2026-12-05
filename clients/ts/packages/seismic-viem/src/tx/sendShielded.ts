@@ -207,7 +207,15 @@ export async function sendShieldedTransaction<
             gasPrice: resolvedGasPrice,
             gasPayment,
           })
-          const signatureGas = isPqAccount(account) ? TX_SIGNATURE_GAS : 0n
+          // Charge for the scheme of the account that signs. The typed-data
+          // path signs with `client.account`, also when `account` was passed
+          // as a bare address (parsed as a json-rpc account).
+          const signer =
+            metadata.seismicElements.messageVersion ===
+            TYPED_DATA_MESSAGE_VERSION
+              ? client.account
+              : account
+          const signatureGas = isPqAccount(signer) ? TX_SIGNATURE_GAS : 0n
           return shieldedWriteGas(
             estimate,
             plaintextCalldata ?? '0x',
