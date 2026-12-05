@@ -46,7 +46,7 @@ const walletClient = (
   await createShieldedWalletClient({
     chain: seismicTestnet,
     transport: http(),
-    account: privateKeyToPqAccount("0x..."),
+    account: privateKeyToPqAccount("0xYour32ByteSeed"),
   })
 ).extend(depositContractWalletActions);
 ```

@@ -37,7 +37,7 @@ import { createShieldedWalletClient, privateKeyToPqAccount, seismicTestnet } fro
 const client = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToPqAccount("0x..."),
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 ```
 
@@ -52,7 +52,7 @@ import { createShieldedWalletClient, privateKeyToPqAccount, sanvil } from "seism
 const client = await createShieldedWalletClient({
   chain: sanvil,
   transport: http(),
-  account: privateKeyToPqAccount("0x..."),
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 ```
 
@@ -67,7 +67,7 @@ import { createShieldedWalletClient, privateKeyToPqAccount, localSeismicDevnet }
 const client = await createShieldedWalletClient({
   chain: localSeismicDevnet,
   transport: http(),
-  account: privateKeyToPqAccount("0x..."),
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 ```
 

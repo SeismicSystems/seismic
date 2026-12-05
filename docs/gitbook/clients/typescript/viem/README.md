@@ -24,7 +24,8 @@ import { createShieldedWalletClient, privateKeyToPqAccount, seismicTestnet } fro
 const client = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToPqAccount("0x..."),
+  // A fresh 32-byte seed, never a key that was used for ECDSA.
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 
 // Smart write — auto-detects shielded params, encrypts only when needed
@@ -43,6 +44,10 @@ const balance = await client.readContract({
   args: ["0x..."],
 });
 ```
+
+{% hint style="warning" %}
+The argument of `privateKeyToPqAccount` is a new 32-byte seed, not an existing Ethereum private key. See [Post-quantum account seeds](shielded-wallet-client.md#post-quantum-account-seeds).
+{% endhint %}
 
 ## Architecture
 

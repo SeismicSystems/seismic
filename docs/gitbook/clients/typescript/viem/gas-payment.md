@@ -89,6 +89,8 @@ The response contains the **signed preference**, not a report of the asset Auto 
 
 ## Standalone encryption with seismic-encrypt
 
+`seismic-encrypt` 0.2.0 and later encrypts calldata the same way as the shielded client: it encapsulates a fresh secret to the TEE's ML-KEM-768 key and puts the 1088-byte ciphertext in `seismicTx.encapsulatedKey`. Earlier versions sent a 33-byte secp256k1 `encryptionPubkey` (ECDH) and took an `encryptionPrivateKey` option; both are removed, and a post-quantum node rejects the old key.
+
 If you use `seismic-encrypt` with an ordinary Viem client instead of a shielded client, pass the same tagged choice **inside `tx`**:
 
 ```typescript
@@ -112,13 +114,22 @@ Replace the placeholder address with a valid registered token address. Omission 
 
 The exported `SeismicTxSerializer` type lets Viem accept the custom transaction format without unsafe casts. Signatures may supply either `v` or `yParity`; the returned `serialize()` helper also supports the unsigned signing-hash pass. ESM and CommonJS consumers use the same public package API.
 
-The standalone helper requires an explicit `tx.gas` and preserves it; it does **not** estimate gas or apply the automatic ciphertext-gas bound described below. The caller remains responsible for supplying enough gas for encrypted-input admission and execution.
+The standalone helper requires an explicit `tx.gas` and preserves it; it does **not** estimate gas or apply the automatic ciphertext-gas bound described below. The caller remains responsible for supplying enough gas for encrypted-input admission and execution, including `TX_SIGNATURE_GAS` (84,176) when the transaction is signed by a post-quantum account.
 
 ## Automatic gas limits
 
-When `gas` is omitted on a shielded write, the SDK signs a separate read-only estimation twin, then sets the final transaction's gas limit to `max(execution estimate, encrypted-input admission minimum)`. The minimum is calculated from the **final write ciphertext**, not the separately encrypted estimation request.
+When `gas` is omitted on a shielded write, the SDK signs a separate read-only estimation twin, asks the node for its `estimate`, then sets the final transaction's gas limit to:
 
-The current Seismic pool uses Prague intrinsic gas and the calldata gas floor, including applicable creation/initcode and authorization-list charges; Seismic ignores access-list charges. For post-quantum (ML-DSA-65) accounts, both also include `TX_SIGNATURE_GAS` (84,176 gas, at 16 gas per byte of the public key and signature); classical ECDSA accounts pay `0` extra signature gas. This bound is conservative on pre-Prague nodes. It prevents cheap plaintext executions from being rejected because their encrypted input has a higher admission minimum.
+```text
+max(estimate + max(0, wire.intrinsic − plain.intrinsic), max(wire.intrinsic, wire.floor))
+```
+
+- `plain.intrinsic` is the intrinsic gas of the **plaintext calldata**.
+- `wire.intrinsic` and `wire.floor` are the intrinsic gas and the calldata gas floor of the **final write ciphertext**, not of the separately encrypted estimation request.
+
+The first term tops the estimate up by the extra intrinsic gas the ciphertext costs over the plaintext (it is 16 bytes longer and almost all nonzero), so the execution gas is still there after the wire bytes are charged. The second term is the encrypted-input admission minimum.
+
+Intrinsic gas is `21,000` (`53,000` plus `2` per 32-byte initcode word for a contract creation) plus `4` per calldata token plus `25,000` per authorization; the floor is `21,000` plus `10` per token. A zero byte is one token, a nonzero byte four. This mirrors the current Seismic pool, which uses Prague intrinsic gas and the calldata gas floor; Seismic ignores access-list charges. For post-quantum (ML-DSA-65) accounts, both also include `TX_SIGNATURE_GAS` (84,176 gas, at 16 gas per byte of the public key and signature); classical ECDSA accounts pay `0` extra signature gas. This bound is conservative on pre-Prague nodes. It prevents cheap plaintext executions from being rejected because their encrypted input has a higher admission minimum.
 
 An explicit `gas` value is preserved, even if the node will reject it as too low. Raising the automatically selected limit can increase the upfront fee reserve, but does not itself charge the full limit. Signed calls and transparent transaction paths are unchanged.
 
