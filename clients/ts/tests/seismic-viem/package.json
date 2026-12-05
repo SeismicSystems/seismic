@@ -7,7 +7,7 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "test:consumer:types": "tsc --project consumer/tsconfig.json",
-    "test:unit": "bun test src/pq.test.ts src/viem-unit.test.ts src/gas-payment.test.ts src/gas-payment-routing.test.ts src/transaction-response.test.ts"
+    "test:unit": "bun test src/pq.test.ts src/pq-wiring.test.ts src/viem-unit.test.ts src/gas-payment.test.ts src/gas-payment-routing.test.ts src/transaction-response.test.ts"
   },
   "devDependencies": {
     "viem": "2.x",
