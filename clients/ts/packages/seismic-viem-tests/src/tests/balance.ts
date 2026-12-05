@@ -4,8 +4,10 @@ import {
   createShieldedPublicClient,
   createShieldedWalletClient,
   getNativeBalance,
+  isPqAccount,
   privateKeyToPqAccount,
 } from 'seismic-viem'
+import type { Account } from 'viem'
 import { createPublicClient, createWalletClient, custom, http } from 'viem'
 
 import {
@@ -116,8 +118,16 @@ export const testNativeBalanceNeverFallsBack = async () => {
   }
 }
 
-/** Real-node coverage: both reth and Sanvil must expose actual native funds. */
-export const testNativeBalanceOnNode = async (args: PublicClientArgs) => {
+/**
+ * Real-node coverage: both reth and Sanvil must expose actual native funds.
+ * `account` must be funded from block 0; it defaults to the post-quantum test
+ * account.
+ */
+export const testNativeBalanceOnNode = async ({
+  account = privateKeyToPqAccount(TEST_ACCOUNT_PRIVATE_KEY),
+  ...args
+}: PublicClientArgs & { account?: Account }) => {
+  const ADDRESS = account.address
   const client = httpPublicClient(args)
   expect(await client.getNativeBalance({ address: EMPTY_ADDRESS })).toBe(0n)
   expect(await client.getNativeBalance({ address: ADDRESS })).toBeGreaterThan(
@@ -134,14 +144,14 @@ export const testNativeBalanceOnNode = async (args: PublicClientArgs) => {
     blockNumber,
   })
   const wallet = createWalletClient({
-    account: privateKeyToPqAccount(TEST_ACCOUNT_PRIVATE_KEY),
+    account,
     chain: args.chain,
     transport: http(args.url),
   })
   const hash = await wallet.sendTransaction({
     to: recipient,
     value: 1n,
-    gas: 21_000n + TX_SIGNATURE_GAS,
+    gas: 21_000n + (isPqAccount(account) ? TX_SIGNATURE_GAS : 0n),
     gasPrice: await client.getGasPrice(),
     type: 'eip2930',
   })

@@ -2,6 +2,10 @@ import { txKem } from 'seismic-viem'
 import type { Hex } from 'viem'
 import { bytesToHex, hexToBytes } from 'viem'
 
+/** The standard Anvil/Foundry test mnemonic. */
+export const TEST_MNEMONIC =
+  'test test test test test test test test test test test junk'
+
 /** Signing seed of the test mnemonic's account 0 (`pqHdPath(0)`), funded on dev chains. */
 export const TEST_ACCOUNT_PRIVATE_KEY =
   '0x125fecff385e0688a45480079b430e4c327a498447917e86d52887ab335a5fd5' as Hex

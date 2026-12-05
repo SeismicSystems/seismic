@@ -24,6 +24,7 @@ import { prepareTransactionRequest } from 'viem/actions'
 import { extract, getCallError, parseAccount } from 'viem/utils'
 
 import { ShieldedWalletClient } from '@sviem/client.ts'
+import { EncryptionUnavailableError } from '@sviem/error/encryption.ts'
 import { SignedCallError } from '@sviem/error/signedCall.ts'
 import { normalizeGasPayment } from '@sviem/tx/gasPayment.ts'
 import type { TxSeismicMetadata } from '@sviem/tx/metadata.ts'
@@ -359,6 +360,7 @@ export async function signedCall<
     const decryptedResponse = await client.decrypt(response, metadata)
     return { data: decryptedResponse }
   } catch (rawErr) {
+    if (rawErr instanceof EncryptionUnavailableError) throw rawErr
     // The node encrypts signed-read revert output under the caller's key;
     // restore the plaintext so revert reasons decode as usual downstream.
     const err = await decryptRevertError(client, rawErr, metadata)
