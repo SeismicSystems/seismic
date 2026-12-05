@@ -325,7 +325,7 @@ console.log("Valid:", valid);
 
 ### Returns
 
-`boolean` -- `true` if the signature is valid. Malformed input lengths revert.
+`boolean` -- `true` if the signature is valid. Malformed input lengths return `false` (the precompile returns a zero word at the same flat 12,000 gas; it does not revert).
 
 ### Example
 
@@ -333,7 +333,7 @@ console.log("Valid:", valid);
 import { pqSigVerify, privateKeyToPqAccount } from "seismic-viem";
 import { hashMessage } from "viem";
 
-const account = privateKeyToPqAccount("0x...");
+const account = privateKeyToPqAccount("0xYour32ByteSeed");
 const message = "sign this message";
 const signature = await account.signMessage({ message });
 
