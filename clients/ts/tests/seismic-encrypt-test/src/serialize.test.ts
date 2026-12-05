@@ -31,8 +31,7 @@ function transaction(): SeismicSerializableTransaction {
     gas: 21_000n,
     to: '0x1111111111111111111111111111111111111111',
     value: 3n,
-    encryptionPubkey:
-      '0x028e76821eb4d77fd30223ca971c49738eb5b5b71eabe93f96b348fdce788ae5a0',
+    encapsulatedKey: `0x${'a5'.repeat(1088)}`,
     encryptionNonce: '0x0102030405060708090a0b0c',
     messageVersion: 0,
     recentBlockHash:
@@ -267,7 +266,9 @@ describe('Rust/standalone gas-payment golden vectors', () => {
         to: tx.to ?? null,
         value: BigInt(tx.value),
         data: tx.input,
-        encryptionPubkey: `0x${tx.encryptionPubkey}`,
+        // The frozen fixture predates the encryptionPubkey -> encapsulatedKey
+        // rename and carries a 33-byte key in that RLP position.
+        encapsulatedKey: `0x${tx.encryptionPubkey}`,
         encryptionNonce: toHex(BigInt(tx.encryptionNonce), { size: 12 }),
         messageVersion: Number(tx.messageVersion),
         recentBlockHash: tx.recentBlockHash,
