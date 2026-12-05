@@ -87,7 +87,11 @@ export {
   createShieldedWalletClient,
   getEncryption,
 } from '@sviem/client.ts'
-export { encryptionActions } from '@sviem/actions/encryption.ts'
+export {
+  encryptionActions,
+  isEncryptionAvailable,
+} from '@sviem/actions/encryption.ts'
+export { EncryptionUnavailableError } from '@sviem/error/encryption.ts'
 export type { EncryptionActions } from '@sviem/actions/encryption.ts'
 
 export {

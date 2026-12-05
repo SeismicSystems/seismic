@@ -16,6 +16,7 @@ import {
 import { assertRequest, getAction, getTransactionError } from 'viem/utils'
 
 import { isPqAccount } from '@sviem/accounts/pqAccount.ts'
+import { isEncryptionAvailable } from '@sviem/actions/encryption.ts'
 import { ShieldedWalletClient } from '@sviem/client.ts'
 import { AccountNotFoundError } from '@sviem/error/account.ts'
 import { TX_SIGNATURE_GAS, gasLimitFromTwinEstimate } from '@sviem/tx/gas.ts'
@@ -36,6 +37,12 @@ import { estimateShieldedGas } from '@sviem/tx/sendShielded.ts'
  * For `json-rpc` accounts, the SDK does not have the signing key locally, so
  * this falls back to viem's standard `sendTransaction` flow and its unsigned
  * gas-estimation behavior.
+ *
+ * The same fallback applies when the client has no encryption context (its
+ * node did not serve an ML-KEM-768 key, e.g. a pre-PQ node): the provisional
+ * Seismic transaction cannot be encrypted, and the SDK never encrypts with
+ * anything else, so a transparent send only needs the node to accept the
+ * standard transaction. Pass `gas` where an unsigned estimate is not enough.
  */
 export async function sendTransparentTransaction<
   TChain extends Chain | undefined,
@@ -82,8 +89,9 @@ export async function sendTransparentTransaction<
     // the SDK can produce a provisional signed raw transaction locally.
     // For `json-rpc` accounts (e.g. external wallets), we do not have the
     // private key in-process, so we currently fall back to viem's standard
-    // unsigned `sendTransaction` behavior.
-    if (account?.type !== 'local') {
+    // unsigned `sendTransaction` behavior. Likewise without an encryption
+    // context, which the provisional Seismic transaction below needs.
+    if (account?.type !== 'local' || !isEncryptionAvailable(client)) {
       return await viemSendTransaction<
         TChain,
         TAccount,

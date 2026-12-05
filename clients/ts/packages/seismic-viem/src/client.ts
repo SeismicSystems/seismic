@@ -23,6 +23,7 @@ import {
 import {
   EncryptionActions,
   encryptionActions,
+  unavailableEncryptionActions,
 } from '@sviem/actions/encryption.ts'
 import type { ShieldedPublicActions } from '@sviem/actions/public.ts'
 import { shieldedPublicActions } from '@sviem/actions/public.ts'
@@ -30,6 +31,7 @@ import type { ShieldedWalletActions } from '@sviem/actions/wallet.ts'
 import { shieldedWalletActions } from '@sviem/actions/wallet.ts'
 import { AesKeyDomain, deriveAesKey } from '@sviem/crypto/aes.ts'
 import { TX_ENCAPSULATION_KEY_LENGTH, txKem } from '@sviem/crypto/pq.ts'
+import { EncryptionUnavailableError } from '@sviem/error/encryption.ts'
 import type {
   DepositContractPublicActions,
   DepositContractWalletActions,
@@ -84,6 +86,12 @@ export type ShieldedPublicClient<
  * This has the same API as viem's wallet client, with a few notable differences:
  * - All public RPC requests are called through the provided public client
  * - This client will encrypt the calldata of Seismic transactions
+ * - Against a node that does not serve an ML-KEM-768 encapsulation key (a pre-PQ
+ *   node) the client is still created: transparent reads and writes work, while
+ *   everything that needs the encryption context (shielded writes, signed reads,
+ *   `getEncryption`, `getEncapsulatedKey`, `encrypt`, `decrypt`) throws
+ *   `EncryptionUnavailableError` when used. Transparent sends then estimate gas
+ *   unsigned, as for `json-rpc` accounts. There is no fallback to ECDH.
  * - This exposes the following Seimsic-specific actions:
  *   - `getEncryption`: return the request AES key
  *   - `getEncapsulatedKey`: return the KEM ciphertext sent in every Seismic tx
@@ -163,6 +171,8 @@ export type GetSeismicClientsParameters<
  * direction-separated AES traffic keys derived from it.
  *
  * @param networkPk - The network's encapsulation key (`getTeePublicKey`)
+ * @throws {EncryptionUnavailableError} if `networkPk` is not an ML-KEM-768
+ *   encapsulation key (e.g. the 33-byte secp256k1 key of a pre-PQ node)
  * @returns {Object} An object with 3 fields:
  *   - `aesKey` (string) - The request AES key used to encrypt calldata
  *   - `responseAesKey` (string) - The response AES key used to decrypt signed-read results
@@ -178,7 +188,7 @@ export const getEncryption = (
   const encapsulationKey = hexToBytes(`0x${networkPk.replace(/^0x/, '')}`)
   if (encapsulationKey.length !== TX_ENCAPSULATION_KEY_LENGTH) {
     // e.g. a pre-PQ node returns a 33-byte compressed secp256k1 key.
-    throw new Error(
+    throw new EncryptionUnavailableError(
       `node is not ML-KEM-768 enabled (got ${encapsulationKey.length}-byte TEE key, expected ${TX_ENCAPSULATION_KEY_LENGTH})`
     )
   }
@@ -259,9 +269,24 @@ export const getSeismicClients = async <
       pollingInterval,
     }))
 
+  // Fetched eagerly: the encryption accessors are synchronous, and a node
+  // that cannot be reached (or does not answer this RPC) should fail here.
   const networkPublicKey = await pubClient.getTeePublicKey()
-  const { aesKey, responseAesKey, encapsulatedKey } =
-    getEncryption(networkPublicKey)
+  // A node that answers with a key that is not an ML-KEM-768 encapsulation key
+  // (a pre-PQ node) cannot take shielded calldata, but transparent operations
+  // need no encryption. Keep the client usable and raise the error from the
+  // operations that do need it. Never fall back to another key exchange.
+  const encryption = ((): EncryptionActions => {
+    try {
+      const { aesKey, responseAesKey, encapsulatedKey } =
+        getEncryption(networkPublicKey)
+      return encryptionActions(aesKey, responseAesKey, encapsulatedKey)
+    } catch (err) {
+      if (err instanceof EncryptionUnavailableError)
+        return unavailableEncryptionActions(err)
+      throw err
+    }
+  })()
 
   // waitForTransactionReceipt and friends run on pubClient (see the
   // publicActions extension below), but polling-driven actions bound to the
@@ -278,7 +303,7 @@ export const getSeismicClients = async <
     // @ts-ignore
     .extend(() => publicActions(pubClient))
     // @ts-ignore
-    .extend(() => encryptionActions(aesKey, responseAesKey, encapsulatedKey))
+    .extend(() => encryption)
     // @ts-ignore
     .extend(() => shieldedPublicActions(pubClient))
     // @ts-ignore
@@ -303,6 +328,9 @@ export const getSeismicClients = async <
  *   - `publicClient` (object, optional) - An optional public client instance for additional network interactions.
  *
  * @returns {Promise<ShieldedWalletClient>} A promise that resolves to a shielded wallet client instance.
+ * It rejects if the node's TEE key cannot be fetched. A node that serves a key
+ * that is not an ML-KEM-768 encapsulation key does not reject: see
+ * {@link ShieldedWalletClient} and `isEncryptionAvailable`.
  *
  * @example
  * ```typescript

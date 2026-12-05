@@ -186,6 +186,8 @@ export const buildTxSeismicMetadata = async <
     }
   }
 
+  // Read first: without an encryption context this throws before any request.
+  const encapsulatedKey = client.getEncapsulatedKey()
   const useTypedDataTx = inferTypedDataTx(typedDataTx, account)
   const [nonce_, chainId, blockParams] = await Promise.all([
     fillNonce(client, { account, nonce }),
@@ -208,7 +210,7 @@ export const buildTxSeismicMetadata = async <
       value,
     },
     seismicElements: {
-      encapsulatedKey: client.getEncapsulatedKey(),
+      encapsulatedKey,
       encryptionNonce: encryptionNonce ?? randomEncryptionNonce(),
       messageVersion: useTypedDataTx ? TYPED_DATA_MESSAGE_VERSION : 0,
       recentBlockHash: blockParams.recentBlockHash,
