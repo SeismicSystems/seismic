@@ -19,7 +19,7 @@ import { createShieldedWalletClient } from "seismic-viem";
 const walletClient = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToPqAccount("0x..."),
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 ```
 
@@ -52,7 +52,7 @@ import { http } from "viem";
 const walletClient = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToPqAccount("0x..."),
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 
 // Smart write -- auto-detects shielded params in the ABI
@@ -86,7 +86,7 @@ const balance = await walletClient.readContract({
 | Extra signature gas | `TX_SIGNATURE_GAS` (`84,176` gas) | `0` gas |
 | Detection helper | `isPqAccount(account) === true` | `isPqAccount(account) === false` |
 
-Use `privateKeyToPqAccount` or `mnemonicToPqAccount` for new apps and post-quantum security. Existing Ethereum wallets and tooling work out of the box with standard viem ECDSA accounts:
+Use `privateKeyToPqAccount` or `mnemonicToPqAccount` for new apps and post-quantum security (see [Post-quantum account seeds](#post-quantum-account-seeds) for what to pass). Existing Ethereum wallets and tooling work out of the box with standard viem ECDSA accounts:
 
 ```typescript
 import { http } from "viem";
@@ -98,6 +98,33 @@ const ecdsaClient = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
   account: privateKeyToAccount("0x..."),
+});
+```
+
+### Post-quantum account seeds
+
+`privateKeyToPqAccount(seed)` takes a **32-byte seed** from which the ML-DSA-65 key pair is generated. Despite the function's name, it is not an Ethereum private key:
+
+- **Generate a fresh seed.** Use 32 bytes from a cryptographically secure random source, or derive one from a mnemonic with `mnemonicToPqAccount`. Store it like any private key.
+- **Never pass a key that has been used for ECDSA.** A seed that is also the private key of a published secp256k1 public key has no post-quantum security: whoever recovers that ECDSA private key from its public key also holds the ML-DSA seed.
+- **The address is different.** A post-quantum account's address is `keccak256(ml_dsa_public_key)[12..]`. Passing the private key of an existing Ethereum account does not give you that account: you get a new, unfunded address.
+
+```typescript
+import { privateKeyToPqAccount } from "seismic-viem";
+import { bytesToHex } from "viem";
+
+const seed = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+const account = privateKeyToPqAccount(seed);
+```
+
+`mnemonicToPqAccount(mnemonic, { addressIndex })` derives the seed from a BIP-39 mnemonic: the mnemonic is expanded to the BIP-39 seed, and the BIP-32 private key at `m/44'/5124'/0'/0'/i'` (`i` is `addressIndex`, default `0`; every level is hardened) is used as the ML-DSA-65 seed. This path differs from Ethereum's `m/44'/60'/0'/0/i`, so the same mnemonic gives a different address than `mnemonicToAccount`. `pqHdPath(i)` returns the path.
+
+```typescript
+import { mnemonicToPqAccount } from "seismic-viem";
+
+const first = mnemonicToPqAccount("your twelve or twenty-four word mnemonic");
+const second = mnemonicToPqAccount("your twelve or twenty-four word mnemonic", {
+  addressIndex: 1,
 });
 ```
 
@@ -165,7 +192,7 @@ import { http } from "viem";
 const walletClient = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToPqAccount("0x..."),
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 
 // Shielded write: calldata is encrypted before submission
@@ -224,14 +251,14 @@ const publicClient = createShieldedPublicClient({
 const walletClient1 = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToPqAccount("0xPrivateKey1"),
+  account: privateKeyToPqAccount("0xSeed1"),
   publicClient,
 });
 
 const walletClient2 = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToPqAccount("0xPrivateKey2"),
+  account: privateKeyToPqAccount("0xSeed2"),
   publicClient,
 });
 ```
@@ -259,7 +286,7 @@ console.log("Tx hash:", debugResult.txHash);
 const walletClient = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToPqAccount("0x..."),
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 
 // Access encryption details
