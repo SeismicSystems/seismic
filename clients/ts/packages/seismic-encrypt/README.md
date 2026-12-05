@@ -60,9 +60,9 @@ That's it. The calldata is AES-256-GCM encrypted before it hits the network. The
 
 `encryptSeismicTx` does the following under the hood:
 
-1. Fetches the node's **TEE public key** via `seismic_getTeePublicKey` and the **latest block** (for replay protection) — both in a single parallel RPC round-trip
-2. Generates an **ephemeral secp256k1 keypair** (or uses one you provide)
-3. Performs **ECDH** between your ephemeral key and the TEE key, then derives an AES-256 key via SHA-256 + HKDF
+1. Fetches the node's **TEE encapsulation key** (ML-KEM-768, 1184 bytes) via `seismic_getTeePublicKey` and the **latest block** (for replay protection) — both in a single parallel RPC round-trip
+2. **Encapsulates** a fresh shared secret to the TEE key with ML-KEM-768 (FIPS 203). The resulting 1088-byte ciphertext travels in the transaction as `encapsulatedKey`
+3. Derives an AES-256 key from the shared secret via HKDF-SHA256
 4. Encrypts your calldata with **AES-256-GCM**, using RLP-encoded transaction metadata as additional authenticated data (AAD) — this binds the ciphertext to this specific transaction so it can't be replayed or tampered with
 5. Resolves the public `gasPayment` selector (Auto if omitted), then returns the encrypted transaction fields and a `serialize` function that produces the final `0x4a`-prefixed bytes. The selector is signed metadata, not encrypted calldata or AAD.
 
@@ -83,7 +83,6 @@ That's it. The calldata is AES-256-GCM encrypted before it hits the network. The
 | `tx.authorizationList` | `SignedAuthorizationList?` | Optional EIP-7702 authorization list                               |
 | `sender`               | `Address`                  | Sender address (must match the signer)                             |
 | `rpcUrl`               | `string`                   | Seismic node RPC URL                                               |
-| `encryptionPrivateKey` | `Hex?`                     | Your own ephemeral key. One is generated per call if omitted.      |
 | `blocksWindow`         | `bigint?`                  | Blocks until the tx expires (default `100`)                        |
 
 Returns a `Promise<EncryptSeismicTxResult>`:
@@ -142,7 +141,7 @@ The unsigned field order is:
 
 ```text
 [chainId, nonce, gasPrice, gas, gasPayment, to, value,
- encryptionPubkey, encryptionNonce, messageVersion, recentBlockHash,
+ encapsulatedKey, encryptionNonce, messageVersion, recentBlockHash,
  expiresAtBlock, signedRead, data, authorizationList]
 ```
 
@@ -150,6 +149,12 @@ The unsigned field order is:
 `[1, empty]`, and Token is `[2, address bytes]`. Signature fields follow the unsigned
 fields. Integers, including the encryption nonce and authorization signature
 scalars, use canonical RLP encoding; encryption AAD retains its existing encoding.
+
+`encapsulatedKey` is the 1088-byte ML-KEM-768 ciphertext. Versions before 0.2.0
+sent a 33-byte secp256k1 `encryptionPubkey` in this position (ECDH) and took an
+optional `encryptionPrivateKey`; both are gone, and a post-quantum node rejects
+the old key. `encryptSeismicTx` throws `node is not ML-KEM-768 enabled` if the
+node returns a key of another length.
 
 This format requires a node supporting the mandatory gas-payment selector. Old
 already-signed Seismic transactions are not made compatible by adding a default;

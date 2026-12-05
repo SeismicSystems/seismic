@@ -399,6 +399,45 @@ for (const gasPayment of choices) {
   }
 }
 
+test('PQ client with account passed as an address still reserves signature gas', async () => {
+  // 1000 zero plaintext bytes -> 1016 nonzero ciphertext bytes: the EIP-7623
+  // floor (plus signature gas) is the pool minimum, above the estimate.
+  const plaintext = `0x${'00'.repeat(1000)}` as Hex
+  const write = `0x${'ff'.repeat(1016)}` as Hex
+  const twin = `0x${'ee'.repeat(1016)}` as Hex
+  const minimum = seismicPoolGasMinimum(write, false, 0, TX_SIGNATURE_GAS)
+  expect(minimum).toBe(145_816n)
+  const { client, calls } = await setup(25_000n + 3_000n + TX_SIGNATURE_GAS)
+  const encrypt = spyOn(client, 'encrypt').mockImplementation(
+    async (_data, metadata) =>
+      metadata.seismicElements.signedRead ? twin : write
+  )
+  try {
+    await sendShieldedTransaction(
+      client as unknown as ShieldedSendClient,
+      {
+        account: client.account.address,
+        chain: undefined,
+        to: address,
+        data: plaintext,
+        nonce: 0,
+        gasPrice: 1n,
+      },
+      pinned
+    )
+    const sends = calls.filter(
+      ({ method }) => method === 'eth_sendRawTransaction'
+    )
+    expect(sends).toHaveLength(1)
+    expect(sends[0].params?.[0]).toMatchObject({
+      data: { message: { gasLimit: minimum, input: write } },
+      signature: { signatureScheme: 'ml-dsa-65' },
+    })
+  } finally {
+    encrypt.mockRestore()
+  }
+})
+
 for (const [estimate, gas, write, twin, expected] of gasCases) {
   test(`ECDSA write gas ${expected} adds 0 signature gas, estimate=${estimate}, explicit=${gas}`, async () => {
     const ecdsa = privateKeyToAccount(TEST_ECDSA_ACCOUNT_PRIVATE_KEY)
