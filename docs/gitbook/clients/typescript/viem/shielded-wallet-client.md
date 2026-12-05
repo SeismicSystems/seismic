@@ -24,7 +24,7 @@ const walletClient = await createShieldedWalletClient({
 ```
 
 {% hint style="info" %}
-`createShieldedWalletClient` is **async** -- it fetches the TEE public key from the node during construction and derives the AES encryption key. Always `await` the result.
+`createShieldedWalletClient` is **async** -- it fetches the TEE public key from the node during construction and derives the AES encryption key. Always `await` the result. Against a node that does not serve an ML-KEM-768 key it still resolves; see [Nodes without an ML-KEM-768 key](#nodes-without-an-ml-kem-768-key).
 {% endhint %}
 
 ### Parameters
@@ -137,6 +137,38 @@ When you call `createShieldedWalletClient()`, the following steps happen:
 3. **Encapsulates a fresh shared secret** to that key, producing the ciphertext sent as `encapsulatedKey` (once per wallet client)
 4. **Derives an AES-256 key** from the shared secret
 5. **Composes all action layers** (`PublicActions`, `WalletActions`, `EncryptionActions`, `ShieldedPublicActions`, `ShieldedWalletActions`, `DepositContractPublicActions`, `DepositContractWalletActions`, `SRC20WalletActions`) onto a single viem client
+
+### Nodes without an ML-KEM-768 key
+
+If the TEE key cannot be fetched (the node is unreachable or does not answer `seismic_getTeePublicKey`), `createShieldedWalletClient()` rejects.
+
+If the node answers with a key that is not an ML-KEM-768 encapsulation key -- a node that predates ML-KEM serves a 33-byte secp256k1 key -- the client is still created, without an encryption context:
+
+- **Transparent operations work.** `sendTransaction`, `twriteContract`, `treadContract`, `deployContract`, and `writeContract` / `readContract` calls that route transparently need no encryption. An ECDSA account can keep using such a node for them.
+- **Everything that needs encryption throws `EncryptionUnavailableError`** (`node is not ML-KEM-768 enabled (got 33-byte TEE key, expected 1184)`) when it is used: shielded writes, signed reads, `getEncryption()`, `getEncapsulatedKey()`, `encrypt()` and `decrypt()`. Nothing is sent before the error.
+- **There is no fallback to ECDH.** The SDK only ever encrypts calldata with ML-KEM-768.
+- **Transparent sends estimate gas unsigned.** With an encryption context, a local account estimates a transparent send through a signed, encrypted simulation, so the node sees the real sender and value. Without one the SDK uses a standard unsigned `eth_estimateGas`, as it does for JSON-RPC accounts. Seismic nodes ignore `from` and `value` there, so pass `gas` explicitly for payable or sender-dependent calls.
+
+Use `isEncryptionAvailable(client)` to check up front:
+
+```typescript
+import {
+  EncryptionUnavailableError,
+  isEncryptionAvailable,
+} from "seismic-viem";
+
+if (!isEncryptionAvailable(walletClient)) {
+  // transparent operations only
+}
+
+try {
+  await walletClient.swriteContract({ address, abi, functionName, args });
+} catch (err) {
+  if (err instanceof EncryptionUnavailableError) {
+    // the node does not serve an ML-KEM-768 key
+  }
+}
+```
 
 ## Actions
 
