@@ -160,24 +160,9 @@ export const useNode = (): NodeConnection => {
   return node
 }
 
-/**
- * How much of the suite runs under a signing method.
- *
- *  - `full`: every test. One method per signature scheme.
- *  - `signing`: the tests whose requests differ by signer, one per transaction
- *    envelope and Seismic signing path. For further ways to build a local
- *    account, which share all the remaining code with the `full` method. A
- *    dev reth mines one transaction a second, so repeating every test for
- *    every method would not fit the CI job.
- *  - `node-signed`: the tests that can run when the node holds the key
- *    (`json-rpc` accounts): sanvil signs for its dev accounts, reth for none.
- */
-type Scope = 'full' | 'signing' | 'node-signed'
-
 export type SigningMethod = {
   label: string
   account: Account
-  scope: Scope
 }
 
 const ecdsa = privateKeyToAccount(TEST_ECDSA_ACCOUNT_PRIVATE_KEY)
@@ -187,12 +172,10 @@ export const CLASSIC_SIGNING_METHODS: SigningMethod[] = [
   {
     label: 'ECDSA private key (privateKeyToAccount)',
     account: ecdsa,
-    scope: 'full',
   },
   {
     label: 'ECDSA mnemonic (mnemonicToAccount)',
     account: mnemonicToAccount(TEST_MNEMONIC),
-    scope: 'signing',
   },
   {
     label: 'ECDSA external signer (toAccount)',
@@ -202,12 +185,10 @@ export const CLASSIC_SIGNING_METHODS: SigningMethod[] = [
       signTransaction: ecdsa.signTransaction,
       signTypedData: ecdsa.signTypedData,
     }),
-    scope: 'signing',
   },
   {
     label: 'ECDSA node-managed account (JSON-RPC)',
     account: { type: 'json-rpc', address: ecdsa.address },
-    scope: 'node-signed',
   },
 ]
 
@@ -219,12 +200,10 @@ export const PQ_SIGNING_METHODS: SigningMethod[] = [
   {
     label: 'ML-DSA-65 seed (privateKeyToPqAccount)',
     account: pq,
-    scope: 'full',
   },
   {
     label: 'ML-DSA-65 mnemonic (mnemonicToPqAccount)',
     account: mnemonicToPqAccount(TEST_MNEMONIC),
-    scope: 'signing',
   },
   {
     // What a wallet keyring provides: a public key and an async signer.
@@ -236,12 +215,10 @@ export const PQ_SIGNING_METHODS: SigningMethod[] = [
           txSignatureScheme.sign(hexToBytes(digest), pqKeys.secretKey)
         ),
     }),
-    scope: 'signing',
   },
   {
     label: 'ML-DSA-65 node-managed account (JSON-RPC)',
     account: { type: 'json-rpc', address: pq.address },
-    scope: 'node-signed',
   },
 ]
 
@@ -250,8 +227,8 @@ type SignerArgs = { chain: Chain; url: string; account: Account }
 type SignerTest = {
   group: string
   name: string
-  /** The narrowest scope that still runs this test; `full` if omitted. */
-  scope?: 'signing' | 'node-signed'
+  /** Exercises a wallet action that asks the node to sign. */
+  nodeManaged?: boolean
   run: (args: SignerArgs) => Promise<unknown>
 }
 
@@ -270,7 +247,7 @@ const TRANSPARENT: SignerTest[] = [
   {
     group: 'twrite should not use seismic tx',
     name: 'ShieldedWalletClient.twriteContract does not use seismic tx',
-    scope: 'node-signed',
+    nodeManaged: true,
     run: testShieldedWalletClientTwriteIsntSeismicTx,
   },
   {
@@ -306,13 +283,11 @@ const TRANSPARENT: SignerTest[] = [
   {
     group: 'Transaction Trace',
     name: 'Legacy Tx keeps input in trace',
-    scope: 'signing',
     run: testLegacyTxTrace,
   },
   {
     group: 'Standard transaction types',
     name: 'legacy, EIP-2930 and EIP-1559 transfers reach the chain',
-    scope: 'signing',
     run: testStandardTxTypes,
   },
   {
@@ -370,7 +345,6 @@ const TRANSPARENT: SignerTest[] = [
   {
     group: 'Native balance',
     name: 'reads real native funds',
-    scope: 'signing',
     run: testNativeBalanceOnNode,
   },
 ]
@@ -380,7 +354,7 @@ const SHIELDED: SignerTest[] = [
   {
     group: 'Seismic Contract',
     name: 'deploy & call contracts with seismic tx',
-    scope: 'node-signed',
+    nodeManaged: true,
     run: testSeismicTx,
   },
   {
@@ -429,7 +403,6 @@ const SHIELDED: SignerTest[] = [
   {
     group: 'Seismic Transaction Encoding',
     name: 'node detects and parses seismic transaction',
-    scope: 'signing',
     run: testSeismicTxEncoding,
   },
   {
@@ -440,7 +413,6 @@ const SHIELDED: SignerTest[] = [
   {
     group: 'Seismic signing paths',
     name: 'raw-signed (messageVersion 0) seismic tx reaches the chain',
-    scope: 'signing',
     run: testRawSignedSeismicTx,
   },
   {
@@ -549,13 +521,11 @@ const SHIELDED: SignerTest[] = [
   {
     group: 'Typed Data',
     name: 'client can sign a seismic typed message',
-    scope: 'signing',
     run: testSeismicCallTypedData,
   },
   {
     group: 'Typed Data',
     name: 'client can sign via eth_signTypedData',
-    scope: 'signing',
     run: testSeismicTxTypedData,
   },
 ]
@@ -565,7 +535,6 @@ const PQ_TRANSPARENT: SignerTest[] = [
   {
     group: 'ML-DSA-65 signature lookups',
     name: 'includePqSignatures returns the key and signature of an EIP-1559 tx',
-    scope: 'signing',
     run: testPqSignatureLookups,
   },
 ]
@@ -575,12 +544,9 @@ const PQ_SHIELDED: SignerTest[] = [
   {
     group: 'ML-DSA-65 signature lookups',
     name: 'includePqSignatures returns the key and signature of a seismic tx',
-    scope: 'signing',
     run: testPqSignatureLookupsSeismic,
   },
 ]
-
-const SCOPES: Scope[] = ['full', 'signing', 'node-signed']
 
 /** Registers `tests` as `group > name`, keeping their order. */
 const describeGroups = <T extends { group: string; name: string }>(
@@ -601,7 +567,7 @@ export const describeSigningMethod = (
   node: NodeConnection,
   method: SigningMethod
 ) => {
-  const { label, account, scope } = method
+  const { label, account } = method
   const pq = PQ_SIGNING_METHODS.includes(method)
   const run = async (t: SignerTest) => {
     const { chain, url } = node
@@ -619,7 +585,7 @@ export const describeSigningMethod = (
     }
   }
   const inScope = (t: SignerTest) =>
-    SCOPES.indexOf(t.scope ?? 'full') >= SCOPES.indexOf(scope)
+    account.type !== 'json-rpc' || t.nodeManaged === true
 
   describe(label, () => {
     describe('transparent', () =>

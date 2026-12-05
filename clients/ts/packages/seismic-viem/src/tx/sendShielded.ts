@@ -9,6 +9,7 @@ import type {
 } from 'viem'
 import { parseAccount } from 'viem/accounts'
 import { prepareTransactionRequest, sendRawTransaction } from 'viem/actions'
+import type { AuthorizationList, SignedAuthorization } from 'viem/experimental'
 import { assertRequest, getAction, getTransactionError } from 'viem/utils'
 
 import { isPqAccount } from '@sviem/accounts/pqAccount.ts'
@@ -40,6 +41,46 @@ import type {
   SendSeismicTransactionRequest,
   SendSeismicTransactionReturnType,
 } from '@sviem/tx/types.ts'
+
+/** Build the same signed envelope for a write or its estimation twin. */
+async function signRequest<
+  TTransport extends Transport,
+  TChain extends Chain | undefined,
+  TAccount extends Account,
+>(
+  client: ShieldedWalletClient<TTransport, TChain, TAccount>,
+  tx: TransactionSerializableSeismic,
+  account: Account
+) {
+  if (tx.messageVersion !== TYPED_DATA_MESSAGE_VERSION) {
+    const payload = await account.signTransaction!(tx, {
+      serializer: serializeSeismicTransaction,
+    })
+    return {
+      payload,
+      signatureGas: isPqAccount(account) ? TX_SIGNATURE_GAS : 0n,
+    }
+  }
+  const { typedData, signature } = await signSeismicTxTypedData(
+    client,
+    tx,
+    account
+  )
+  // The typed message contains only the hash of the authorization list.
+  // Send signed EIP-2718 bytes to carry its tuples to the node.
+  if (tx.authorizationList?.length && 'r' in signature) {
+    const payload = serializeSeismicTransaction(tx, {
+      r: signature.r,
+      s: signature.s,
+      yParity: Number(signature.yParity) as 0 | 1,
+    })
+    return { payload, signatureGas: 0n }
+  }
+  return {
+    payload: { data: typedData, signature },
+    signatureGas: 'signatureScheme' in signature ? TX_SIGNATURE_GAS : 0n,
+  }
+}
 
 /**
  * Sends a shielded transaction on the Seismic network.
@@ -126,7 +167,12 @@ export async function sendShieldedTransaction<
       // TODO: link this
       // docsPath: '/docs/actions/wallet/sendSeismicTransaction',
     })
-  const account = account_ ? parseAccount(account_) : null
+  // A bare address matching the configured local signer can be signed locally.
+  const account =
+    typeof account_ === 'string' &&
+    account_.toLowerCase() === client.account.address.toLowerCase()
+      ? client.account
+      : account_ && parseAccount(account_)
   if (account === null) {
     throw new Error(`Account must not be null to send a Seismic transaction`)
   }
@@ -202,21 +248,14 @@ export async function sendShieldedTransaction<
             plaintextCalldata,
             estimateMetadata
           )
-          const estimate = await estimateShieldedGas(client, {
+          const { estimate, signatureGas } = await estimateShieldedGas(client, {
+            account,
+            authorizationList,
             encryptedData: estimateEncryptedCalldata,
             metadata: estimateMetadata,
             gasPrice: resolvedGasPrice,
             gasPayment,
           })
-          // Charge for the scheme of the account that signs. The typed-data
-          // path signs with `client.account`, also when `account` was passed
-          // as a bare address (parsed as a json-rpc account). The twin is
-          // always signed by `client.account` (see `estimateShieldedGas`).
-          const signer =
-            metadata.seismicElements.messageVersion ===
-            TYPED_DATA_MESSAGE_VERSION
-              ? client.account
-              : account
           // The node metered the twin's ciphertext; the write carries its own
           // (already final: the gas limit is not part of the AAD).
           return gasLimitFromTwinEstimate({
@@ -224,14 +263,14 @@ export async function sendShieldedTransaction<
             twin: {
               data: estimateEncryptedCalldata,
               create: to == null,
-              authorizations: 0,
-              signatureGas: isPqAccount(client.account) ? TX_SIGNATURE_GAS : 0n,
+              authorizations: authorizationList?.length ?? 0,
+              signatureGas,
             },
             actual: {
               data: encryptedCalldata,
               create: to == null,
               authorizations: authorizationList?.length ?? 0,
-              signatureGas: isPqAccount(signer) ? TX_SIGNATURE_GAS : 0n,
+              signatureGas,
             },
           })
         })())
@@ -243,7 +282,8 @@ export async function sendShieldedTransaction<
         authorizationList,
         blobs,
         chainId: metadata.legacyFields.chainId,
-        data: plaintextCalldata,
+        data: encryptedCalldata,
+        account,
         from: account.address,
         gas: resolvedGas,
         gasPrice,
@@ -270,28 +310,15 @@ export async function sendShieldedTransaction<
         type: 'seismic',
       } as TransactionSerializableSeismic
 
-      if (
-        metadata.seismicElements.messageVersion === TYPED_DATA_MESSAGE_VERSION
-      ) {
-        const { typedData, signature } = await signSeismicTxTypedData(
-          client,
-          preparedTx
-        )
-        const action = getAction(
-          client,
-          sendRawTransaction,
-          'sendRawTransaction'
-        )
-        return await action({
-          // @ts-ignore
-          serializedTransaction: { data: typedData, signature },
-        })
-      }
-
-      const serializedTransaction = await account.signTransaction!(preparedTx, {
-        serializer: serializeSeismicTransaction,
+      const { payload } = await signRequest(client, preparedTx, account)
+      return await getAction(
+        client,
+        sendRawTransaction,
+        'sendRawTransaction'
+      )({
+        // @ts-ignore viem's base RPC schema types only the standard raw-hex form.
+        serializedTransaction: payload,
       })
-      return await sendRawTransaction(client, { serializedTransaction })
     }
 
     if (account?.type === 'smart')
@@ -332,21 +359,37 @@ export async function estimateShieldedGas<
 >(
   client: ShieldedWalletClient<TTransport, TChain, TAccount>,
   {
+    account,
+    authorizationList,
     encryptedData,
     metadata,
     gasPrice,
     gasPayment,
   }: {
+    account: Account
+    authorizationList?: AuthorizationList
     encryptedData: Hex
     metadata: TxSeismicMetadata
     gasPrice: bigint
     gasPayment?: GasPayment
   }
-): Promise<bigint> {
+): Promise<{ estimate: bigint; signatureGas: bigint }> {
   const block = await client.getBlock({ blockTag: 'latest' })
   const blockGasLimit = block.gasLimit
 
+  if (
+    authorizationList &&
+    !authorizationList.every(
+      (auth): auth is SignedAuthorization =>
+        auth.r !== undefined &&
+        auth.s !== undefined &&
+        (auth.yParity !== undefined || auth.v !== undefined)
+    )
+  )
+    throw new Error('Seismic transactions require signed authorizations')
+
   const tempTx: TransactionSerializableSeismic = {
+    authorizationList,
     type: 'seismic',
     chainId: metadata.legacyFields.chainId,
     nonce: metadata.legacyFields.nonce,
@@ -359,34 +402,13 @@ export async function estimateShieldedGas<
     ...metadata.seismicElements,
   }
 
-  const isEip712 =
-    metadata.seismicElements.messageVersion === TYPED_DATA_MESSAGE_VERSION
-
   try {
-    if (isEip712) {
-      const { typedData, signature } = await signSeismicTxTypedData(
-        client,
-        tempTx
-      )
-      const response: Hex = await client.request({
-        method: 'eth_estimateGas',
-        params: [{ data: typedData, signature }],
-      })
-      return BigInt(response)
-    }
-
-    const serializedTransaction = await client.account!.signTransaction!(
-      tempTx,
-      {
-        serializer: serializeSeismicTransaction,
-      }
-    )
-
+    const { payload, signatureGas } = await signRequest(client, tempTx, account)
     const response: Hex = await client.request({
       method: 'eth_estimateGas',
-      params: [serializedTransaction],
+      params: [payload],
     })
-    return BigInt(response)
+    return { estimate: BigInt(response), signatureGas }
   } catch (err) {
     // The node encrypts the revert output of a reverting signed estimate
     // under the caller's key; restore the plaintext so revert reasons
