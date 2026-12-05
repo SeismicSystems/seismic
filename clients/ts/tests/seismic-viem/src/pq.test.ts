@@ -17,23 +17,25 @@ import {
 import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts'
 
 import {
-  ML_DSA_65_SCHEME_ID,
-  appendPqSignature,
   isPqAccount,
   mnemonicToPqAccount,
-  parsePqSignedTransaction,
-  parseSeismicSignedTransaction,
   pqHdPath,
   privateKeyToPqAccount,
   splitPqSignature,
   toPqAccount,
 } from '@sviem/accounts/pqAccount.ts'
 import {
+  ML_DSA_65_SCHEME_ID,
   TX_PUBLIC_KEY_LENGTH,
   TX_SIGNATURE_LENGTH,
   txKem,
   txSignatureScheme,
 } from '@sviem/crypto/pq.ts'
+import {
+  appendPqSignature,
+  parsePqSignedTransaction,
+  parseSeismicSignedTransaction,
+} from '@sviem/tx/pqCodec.ts'
 
 type Vector = {
   raw: Hex
