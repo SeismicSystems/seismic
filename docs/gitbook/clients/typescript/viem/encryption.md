@@ -96,7 +96,7 @@ import { http } from "viem";
 const walletClient = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToPqAccount("0x..."),
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 
 // Access the derived AES key

@@ -9,7 +9,7 @@ icon: download
 
 | Requirement | Version | Notes                                                                                                  |
 | ----------- | ------- | ------------------------------------------------------------------------------------------------------ |
-| Node.js     | 18+     | LTS recommended; install via [nvm](https://github.com/nvm-sh/nvm) or [nodejs.org](https://nodejs.org/) |
+| Node.js     | 20.19+  | LTS recommended; install via [nvm](https://github.com/nvm-sh/nvm) or [nodejs.org](https://nodejs.org/) |
 | viem        | 2.x     | Peer dependency -- installed alongside seismic-viem                                                    |
 
 ## Install
@@ -103,12 +103,15 @@ import { createShieldedWalletClient, privateKeyToPqAccount, seismicTestnet } fro
 const client = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToPqAccount("0x..."),
+  // A fresh 32-byte seed, never a key that was used for ECDSA.
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 
 const blockNumber = await client.getBlockNumber();
 console.log("Connected! Block:", blockNumber);
 ```
+
+`privateKeyToPqAccount` takes a new 32-byte seed, not an existing Ethereum private key. See [Post-quantum account seeds](shielded-wallet-client.md#post-quantum-account-seeds).
 
 Run it:
 
@@ -150,11 +153,11 @@ npm ls viem
 
 ### Node.js Version
 
-`seismic-viem` requires Node.js 18 or newer for native `fetch` and `crypto` support:
+`seismic-viem` requires Node.js 20.19 or newer. Its post-quantum dependency `@noble/post-quantum` (ML-DSA-65 and ML-KEM-768) declares `node >= 20.19.0` and needs the global Web Crypto API (`globalThis.crypto.getRandomValues`):
 
 ```bash
 node --version
-# Should be >= v18.0.0
+# Should be >= v20.19.0
 ```
 
 ### ESM/CJS Interop
