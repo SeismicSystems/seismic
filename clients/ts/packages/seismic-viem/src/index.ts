@@ -95,23 +95,24 @@ export { EncryptionUnavailableError } from '@sviem/error/encryption.ts'
 export type { EncryptionActions } from '@sviem/actions/encryption.ts'
 
 export {
-  appendPqSignature,
   isPqAccount,
   mnemonicToPqAccount,
-  parsePqSignedTransaction,
-  parseSeismicSignedTransaction,
   pqHdPath,
   privateKeyToPqAccount,
   splitPqSignature,
   toPqAccount,
 } from '@sviem/accounts/pqAccount.ts'
+export type { PqLocalAccount, PqSigner } from '@sviem/accounts/pqAccount.ts'
+export {
+  appendPqSignature,
+  parsePqSignedTransaction,
+  parseSeismicSignedTransaction,
+} from '@sviem/tx/pqCodec.ts'
 export type {
   ParsedEcdsaSignedTransaction,
   ParsedPqSignedTransaction,
   ParsedSeismicSignedTransaction,
-  PqLocalAccount,
-  PqSigner,
-} from '@sviem/accounts/pqAccount.ts'
+} from '@sviem/tx/pqCodec.ts'
 export {
   ML_DSA_65_SCHEME_ID,
   TX_PUBLIC_KEY_LENGTH,

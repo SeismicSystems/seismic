@@ -23,12 +23,8 @@ import {
 import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts'
 
 import {
-  ML_DSA_65_SCHEME_ID,
-  appendPqSignature,
   isPqAccount,
   mnemonicToPqAccount,
-  parsePqSignedTransaction,
-  parseSeismicSignedTransaction,
   pqHdPath,
   privateKeyToPqAccount,
   splitPqSignature,
@@ -51,6 +47,7 @@ import {
   deriveAesKey,
 } from '@sviem/crypto/aes.ts'
 import {
+  ML_DSA_65_SCHEME_ID,
   TX_PUBLIC_KEY_LENGTH,
   TX_SIGNATURE_LENGTH,
   txKem,
@@ -64,6 +61,11 @@ import {
   seismicPoolGasMinimum,
 } from '@sviem/tx/gas.ts'
 import type { TxSeismicMetadata } from '@sviem/tx/metadata.ts'
+import {
+  appendPqSignature,
+  parsePqSignedTransaction,
+  parseSeismicSignedTransaction,
+} from '@sviem/tx/pqCodec.ts'
 import { serializeSeismicTransaction } from '@sviem/tx/seismicTx.ts'
 import { signSeismicTxTypedData } from '@sviem/tx/signSeismicTypedData.ts'
 
