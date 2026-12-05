@@ -231,7 +231,10 @@ describe('Rust/TS gas-payment golden vectors', () => {
           expect(hashTypedData(signed.typedData as TypedData)).toBe(
             vector.signingHash
           )
-          pqSignature = signed.signature
+          pqSignature = {
+            publicKey: signed.signature.pqPublicKey,
+            signature: signed.signature.pqSignature,
+          }
         } else {
           const parsed = parsePqSignedTransaction(
             await pqSigner.signTransaction(tx, {
