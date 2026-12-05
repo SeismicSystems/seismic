@@ -4,7 +4,7 @@
 // By default, Ethereum-compatible JSON-RPC lookups (`eth_getTransactionByHash`,
 // `eth_getBlockByNumber`, etc.) emit zero sentinel fields (`r: '0x0'`,
 // `s: '0x0'`, `v: '0x0'`, `yParity: '0x0'`) for ML-DSA-65 transactions and omit
-// `signatureScheme`/`publicKey`/`signature`. Passing the optional trailing
+// `signatureScheme`/`pqPublicKey`/`pqSignature`. Passing the optional trailing
 // `includePqSignatures: true` parameter (e.g. via `getTransactionWithPqSignature`
 // or `getBlockWithPqSignatures`) includes those post-quantum fields alongside
 // the sentinel values.
@@ -24,12 +24,19 @@ import { formatBlock, formatTransaction, numberToHex } from 'viem'
 import type { GasPayment } from '@sviem/tx/gasPayment.ts'
 import { normalizeGasPayment } from '@sviem/tx/gasPayment.ts'
 
-/** Optional post-quantum signature fields present when `includePqSignatures: true` is requested. */
+/**
+ * Optional post-quantum signature fields present when `includePqSignatures: true` is requested.
+ *
+ * The key and signature are named `pqPublicKey` / `pqSignature`, never
+ * `publicKey` / `signature`: generic Ethereum tooling (ethers v6
+ * `formatTransactionResponse`) parses any `signature` key on a transaction
+ * object as a 64/65-byte ECDSA signature and throws on anything else.
+ */
 export type PqSignatureFields = {
   /** `'ml-dsa-65'` today; schemes this SDK does not know are passed through. */
   signatureScheme?: 'ml-dsa-65' | (string & {})
-  publicKey?: Hex
-  signature?: Hex
+  pqPublicKey?: Hex
+  pqSignature?: Hex
 }
 
 /** A formatted Seismic transaction, including its signed payment preference. */
@@ -85,11 +92,11 @@ const extractPqFields = (transaction: PqSignatureFields): PqSignatureFields => {
   if (transaction.signatureScheme !== undefined) {
     fields.signatureScheme = transaction.signatureScheme
   }
-  if (transaction.publicKey !== undefined) {
-    fields.publicKey = transaction.publicKey
+  if (transaction.pqPublicKey !== undefined) {
+    fields.pqPublicKey = transaction.pqPublicKey
   }
-  if (transaction.signature !== undefined) {
-    fields.signature = transaction.signature
+  if (transaction.pqSignature !== undefined) {
+    fields.pqSignature = transaction.pqSignature
   }
   return fields
 }
@@ -153,8 +160,8 @@ export type GetTransactionWithPqSignatureParameters =
 
 /**
  * Fetches a transaction with the trailing `includePqSignatures: true` JSON-RPC
- * flag so ML-DSA-65 transactions include `signatureScheme`, `publicKey`, and
- * `signature` alongside Ethereum-compatible sentinel `r`/`s`/`v`/`yParity`.
+ * flag so ML-DSA-65 transactions include `signatureScheme`, `pqPublicKey`, and
+ * `pqSignature` alongside Ethereum-compatible sentinel `r`/`s`/`v`/`yParity`.
  */
 export const getTransactionWithPqSignature = async (
   client: RawRpcClient,
@@ -194,8 +201,8 @@ export type GetBlockWithPqSignaturesParameters = (
 
 /**
  * Fetches a block with the trailing `includePqSignatures: true` JSON-RPC flag
- * so embedded ML-DSA-65 transactions include `signatureScheme`, `publicKey`,
- * and `signature` alongside Ethereum-compatible sentinel `r`/`s`/`v`/`yParity`.
+ * so embedded ML-DSA-65 transactions include `signatureScheme`, `pqPublicKey`,
+ * and `pqSignature` alongside Ethereum-compatible sentinel `r`/`s`/`v`/`yParity`.
  */
 export const getBlockWithPqSignatures = async (
   client: RawRpcClient,

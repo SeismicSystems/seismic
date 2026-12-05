@@ -18,6 +18,7 @@ import { assertRequest, getAction, getTransactionError } from 'viem/utils'
 import { isPqAccount } from '@sviem/accounts/pqAccount.ts'
 import { ShieldedWalletClient } from '@sviem/client.ts'
 import { AccountNotFoundError } from '@sviem/error/account.ts'
+import { TX_SIGNATURE_GAS, gasLimitFromTwinEstimate } from '@sviem/tx/gas.ts'
 import type { GasPaymentOptions } from '@sviem/tx/gasPayment.ts'
 import { assertAutoGasPayment } from '@sviem/tx/gasPayment.ts'
 import { buildTxSeismicMetadata } from '@sviem/tx/metadata.ts'
@@ -140,8 +141,10 @@ export async function sendTransparentTransaction<
     // seismic_elements), so a signed *plain* tx is rejected there; unsigned
     // estimation is no substitute because the node strips `from` and `value`
     // from unsigned requests, which breaks payable and sender-dependent
-    // calls. The simulation uses plaintext. Seismic ignores access lists for both
-    // intrinsic gas and warming on the final transparent transaction.
+    // calls. The node meters the twin's ciphertext, as it would in a block; the
+    // final transparent transaction carries the plaintext calldata instead, so
+    // the estimate is reconciled with those bytes below. Seismic ignores access
+    // lists for both intrinsic gas and warming on the final transaction.
     const gasEstimate =
       gas ??
       (await (async () => {
@@ -162,11 +165,28 @@ export async function sendTransparentTransaction<
         const gasPrice_ = (request.gasPrice ??
           request.maxFeePerGas ??
           (await client.getGasPrice())) as bigint
-        return estimateShieldedGas(client, {
+        const estimate = await estimateShieldedGas(client, {
           encryptedData,
           metadata,
           gasPrice: gasPrice_,
           gasPayment: { type: 'auto' },
+        })
+        // The twin is signed by `client.account` (see `estimateShieldedGas`),
+        // the transparent transaction by `account`.
+        return gasLimitFromTwinEstimate({
+          estimate,
+          twin: {
+            data: encryptedData,
+            create: to == null,
+            authorizations: 0,
+            signatureGas: isPqAccount(client.account) ? TX_SIGNATURE_GAS : 0n,
+          },
+          actual: {
+            data: data ?? '0x',
+            create: to == null,
+            authorizations: authorizationList?.length ?? 0,
+            signatureGas: isPqAccount(account) ? TX_SIGNATURE_GAS : 0n,
+          },
         })
       })())
 

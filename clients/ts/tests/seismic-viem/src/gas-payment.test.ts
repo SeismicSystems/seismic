@@ -44,7 +44,7 @@ type Vector = {
     to?: Address | null
     value: Hex
     input: Hex
-    encryptionPubkey: string
+    encapsulatedKey: Hex
     encryptionNonce: Hex
     messageVersion: Hex
     recentBlockHash: Hex
@@ -64,8 +64,14 @@ type Vector = {
   signingHash: Hex
   txHash: Hex
   signature: { r: Hex; s: Hex; yParity: Hex }
-  typedData: { types: Record<string, { name: string; type: string }[]> }
+  typedData: {
+    domain: Record<string, unknown>
+    primaryType: string
+    types: Record<string, { name: string; type: string }[]>
+    message: Record<string, unknown>
+  }
 }
+type TypedData = Parameters<typeof hashTypedData>[0]
 const fixture = JSON.parse(
   readFileSync(
     new URL('../../../../test-vectors/gas-payment.json', import.meta.url),
@@ -102,7 +108,7 @@ function transaction(
     to: tx.to ?? null,
     value: BigInt(tx.value),
     data: tx.input,
-    encapsulatedKey: `0x${tx.encryptionPubkey}`,
+    encapsulatedKey: tx.encapsulatedKey,
     encryptionNonce: toHex(BigInt(tx.encryptionNonce), { size: 12 }),
     messageVersion: Number(tx.messageVersion),
     recentBlockHash: tx.recentBlockHash,
@@ -129,6 +135,12 @@ describe('Rust/TS gas-payment golden vectors', () => {
   fixture.vectors.forEach((vector, index) => {
     test(`vector ${index}: ${vector.tx.gasPayment.type}, version ${Number(vector.tx.messageVersion)}, nonce ${vector.tx.encryptionNonce}, ${vector.tx.to ? 'call' : 'create/auth'}`, async () => {
       const tx = transaction(vector)
+      const typed = Number(vector.tx.messageVersion) === 2
+      expect(hexToBytes(tx.encapsulatedKey!)).toHaveLength(
+        txKem.lengths.cipherText!
+      )
+
+      // Wire bytes and transaction hash.
       const unsigned = serializeSeismicTransaction(tx)
       expect(unsigned).toBe(vector.unsigned)
       const signature: Signature = {
@@ -138,105 +150,113 @@ describe('Rust/TS gas-payment golden vectors', () => {
       }
       expect(serializeSeismicTransaction(tx, signature)).toBe(vector.signed)
       expect(keccak256(vector.signed)).toBe(vector.txHash)
-      let digest: Hex
-      let changedDigest: Hex
-      // Post-quantum signatures are randomized: verify them, never compare.
-      let pqSignature: { publicKey: Hex; signature: Hex } | undefined
-      // The historical fixture uses a 33-byte secp256k1 key and can include ECDSA authorizations.
-      // Keep its serialization checks above; sign the same payment with current KEM wire fields.
-      const kemKey = `0x${'a5'.repeat(txKem.lengths.cipherText!)}` as Hex
-      const pqTx = {
-        ...tx,
-        encapsulatedKey: kemKey,
-        authorizationList: [],
-      }
-      const ecdsaKemTx = {
-        ...tx,
-        encapsulatedKey: kemKey,
-      }
+
+      // Signing digest: the SDK derives Rust's digest from the transaction
+      // (raw RLP for version 0, EIP-712 for version 2) and, independently,
+      // from the signed bytes.
       const changed = {
-        ...pqTx,
+        ...tx,
         gasPayment: choices[tx.gasPayment?.type === 'auto' ? 1 : 0],
       }
-      if (Number(vector.tx.messageVersion) === 2) {
-        const signed = await signSeismicTxTypedData(pqClient, pqTx)
-        expect(signed.signature.signatureScheme).toBe('ml-dsa-65')
-        // The frozen fixture predates the encryptionPubkey → encapsulatedKey
-        // rename, which also changes the EIP-712 digest.
-        expect(JSON.stringify(signed.typedData.types)).toBe(
-          JSON.stringify(vector.typedData.types).replace(
-            '"encryptionPubkey"',
-            '"encapsulatedKey"'
-          )
+      let digest: Hex
+      let changedDigest: Hex
+      if (typed) {
+        const ecdsaSigned = await signSeismicTxTypedData(ecdsaClient, tx)
+        const typedData =
+          ecdsaSigned.typedData as unknown as Vector['typedData']
+        expect(JSON.stringify(typedData.types)).toBe(
+          JSON.stringify(vector.typedData.types)
         )
-        pqSignature = signed.signature
-        digest = hashTypedData(
-          signed.typedData as Parameters<typeof hashTypedData>[0]
+        expect(typedData.primaryType).toBe(vector.typedData.primaryType)
+        digest = hashTypedData(ecdsaSigned.typedData as TypedData)
+        // Rust's own JSON rendering of the typed data hashes to the same digest.
+        expect(hashTypedData(vector.typedData as TypedData)).toBe(
+          vector.signingHash
         )
-        changedDigest = hashTypedData(
-          (await signSeismicTxTypedData(pqClient, changed))
-            .typedData as Parameters<typeof hashTypedData>[0]
-        )
-
-        // Also verify ECDSA EIP-712 signing with KEM key (and authorizationList when present!)
-        const ecdsaSigned = await signSeismicTxTypedData(
-          ecdsaClient,
-          ecdsaKemTx
-        )
+        // ECDSA signing is deterministic (RFC 6979): same signature as Rust.
         if ('signatureScheme' in ecdsaSigned.signature) {
           throw new Error('Expected ECDSA signature')
         }
-        const ecdsaDigest = hashTypedData(
-          ecdsaSigned.typedData as Parameters<typeof hashTypedData>[0]
+        expect(BigInt(ecdsaSigned.signature.r)).toBe(BigInt(vector.signature.r))
+        expect(BigInt(ecdsaSigned.signature.s)).toBe(BigInt(vector.signature.s))
+        expect(Number(ecdsaSigned.signature.yParity)).toBe(
+          Number(vector.signature.yParity)
         )
-        expect(
-          (
-            await recoverAddress({
-              hash: ecdsaDigest,
-              signature: {
-                r: ecdsaSigned.signature.r,
-                s: ecdsaSigned.signature.s,
-                yParity: Number(ecdsaSigned.signature.yParity) as 0 | 1,
-              },
-            })
-          ).toLowerCase()
-        ).toBe(ecdsaSigner.address.toLowerCase())
+        changedDigest = hashTypedData(
+          (await signSeismicTxTypedData(ecdsaClient, changed))
+            .typedData as TypedData
+        )
       } else {
-        expect(keccak256(unsigned)).toBe(vector.signingHash)
-        digest = keccak256(serializeSeismicTransaction(pqTx))
-        const signing = pqSigner.signTransaction(pqTx, {
-          serializer: serializeSeismicTransaction,
-        })
-        if (tx.authorizationList?.length) {
-          await expect(
-            pqSigner.signTransaction(tx, {
+        digest = keccak256(unsigned)
+        expect(
+          await ecdsaSigner.signTransaction(tx, {
+            serializer: serializeSeismicTransaction,
+          })
+        ).toBe(vector.signed)
+        changedDigest = keccak256(serializeSeismicTransaction(changed))
+      }
+      expect(digest).toBe(vector.signingHash)
+      expect(changedDigest).not.toBe(digest)
+      expect(parseSeismicSignedTransaction(vector.signed)).toMatchObject({
+        signatureScheme: 'ecdsa',
+        unsigned: vector.unsigned,
+        valid: true,
+        from: ecdsaSigner.address,
+      })
+      // The payment selector is signed: Rust's signature does not recover the
+      // signer from a digest with another selector.
+      expect(
+        await recoverAddress({ hash: vector.signingHash, signature })
+      ).toBe(ecdsaSigner.address)
+      expect(await recoverAddress({ hash: changedDigest, signature })).not.toBe(
+        ecdsaSigner.address
+      )
+
+      // Post-quantum signatures are randomized: verify them over Rust's
+      // digest, never compare bytes. An authorization list cannot be
+      // post-quantum signed.
+      if (tx.authorizationList?.length) {
+        await expect(
+          typed
+            ? signSeismicTxTypedData(pqClient, tx)
+            : pqSigner.signTransaction(tx, {
+                serializer: serializeSeismicTransaction,
+              })
+        ).rejects.toThrow('Authorization lists')
+      } else {
+        let pqSignature: { publicKey: Hex; signature: Hex }
+        if (typed) {
+          const signed = await signSeismicTxTypedData(pqClient, tx)
+          expect(signed.signature.signatureScheme).toBe('ml-dsa-65')
+          expect(hashTypedData(signed.typedData as TypedData)).toBe(
+            vector.signingHash
+          )
+          pqSignature = {
+            publicKey: signed.signature.pqPublicKey,
+            signature: signed.signature.pqSignature,
+          }
+        } else {
+          const parsed = parsePqSignedTransaction(
+            await pqSigner.signTransaction(tx, {
               serializer: serializeSeismicTransaction,
             })
-          ).rejects.toThrow('Authorization lists')
+          )
+          expect(parsed.unsigned).toBe(vector.unsigned)
+          expect(parsed.valid).toBe(true)
+          expect(parsed.from).toBe(pqSigner.address)
+          pqSignature = parsed
         }
-        pqSignature = parsePqSignedTransaction(await signing)
-        changedDigest = keccak256(serializeSeismicTransaction(changed))
-
-        // Also verify ECDSA raw 0x4a signing with KEM key (including authorizationList!)
-        const ecdsaRaw = await ecdsaSigner.signTransaction(ecdsaKemTx, {
-          serializer: serializeSeismicTransaction,
-        })
-        const parsedEcdsa = parseSeismicSignedTransaction(ecdsaRaw)
-        expect(parsedEcdsa.signatureScheme).toBe('ecdsa')
-        expect(parsedEcdsa.valid).toBe(true)
-        expect(parsedEcdsa.from).toBe(ecdsaSigner.address)
-      }
-      if (pqSignature) {
-        const { publicKey, signature: sig } = pqSignature
+        expect(pqSignature.publicKey).toBe(pqSigner.publicKey)
         const verify = (hash: Hex) =>
           txSignatureScheme.verify(
-            hexToBytes(sig),
+            hexToBytes(pqSignature.signature),
             hexToBytes(hash),
-            hexToBytes(publicKey)
+            hexToBytes(pqSignature.publicKey)
           )
-        expect(verify(digest)).toBe(true)
+        expect(verify(vector.signingHash)).toBe(true)
         expect(verify(changedDigest)).toBe(false)
       }
+
       // AAD remains selector-free, and encodes the nonce as a canonical integer.
       const metadata = {
         sender: pqSigner.address,
@@ -334,7 +354,7 @@ test('transactionRequest formatter preserves explicit gasPayment', () => {
   const formatted = seismicChainFormatters.transactionRequest.format({
     type: 'seismic',
     gasPayment: { type: 'token', token },
-    encapsulatedKey: `0x${fixture.vectors[0].tx.encryptionPubkey}`,
+    encapsulatedKey: fixture.vectors[0].tx.encapsulatedKey,
     encryptionNonce: '0x01',
     messageVersion: 2,
     recentBlockHash: fixture.vectors[0].tx.recentBlockHash,

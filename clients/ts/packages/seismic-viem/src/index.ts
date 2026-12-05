@@ -119,9 +119,10 @@ export {
 export {
   ML_DSA_65_SIGNATURE_GAS,
   TX_SIGNATURE_GAS,
+  gasLimitFromTwinEstimate,
   seismicPoolGasMinimum,
-  shieldedWriteGas,
 } from '@sviem/tx/gas.ts'
+export type { WireGasParameters } from '@sviem/tx/gas.ts'
 
 export type {
   ShieldedPublicClient,

@@ -53,7 +53,8 @@ import {
 import {
   ML_DSA_65_SIGNATURE_GAS,
   TX_SIGNATURE_GAS,
-  shieldedWriteGas,
+  gasLimitFromTwinEstimate,
+  seismicPoolGasMinimum,
 } from '@sviem/tx/gas.ts'
 import type { TxSeismicMetadata } from '@sviem/tx/metadata.ts'
 import { serializeSeismicTransaction } from '@sviem/tx/seismicTx.ts'
@@ -487,8 +488,8 @@ for (const messageVersion of [2, 3]) {
     expect(signature.signatureScheme).toBe('ml-dsa-65')
     const raw = appendPqSignature(
       unsigned,
-      signature.publicKey,
-      signature.signature
+      signature.pqPublicKey,
+      signature.pqSignature
     )
     expect(parsePqSignedTransaction(raw).from).toBe(account.address)
     const direct = await account.signTransaction(tx, {
@@ -936,8 +937,8 @@ describe('PQ edge cases', () => {
       const { signature } = await signSeismicTxTypedData(client, tx)
       const raw = appendPqSignature(
         unsigned,
-        signature.publicKey,
-        signature.signature
+        signature.pqPublicKey,
+        signature.pqSignature
       )
       const parsed = parsePqSignedTransaction(raw)
       expect(parsed.valid).toBe(true)
@@ -992,8 +993,8 @@ describe('PQ edge cases', () => {
         const { signature } = await signSeismicTxTypedData(client, tx)
         const signed = appendPqSignature(
           unsigned,
-          signature.publicKey,
-          signature.signature
+          signature.pqPublicKey,
+          signature.pqSignature
         )
         const parsed = parsePqSignedTransaction(signed)
         expect(parsed.valid).toBe(true)
@@ -1009,23 +1010,192 @@ describe('PQ edge cases', () => {
     }
   })
 
-  test('shieldedWriteGas handles PQ vs ECDSA signature gas and zero-heavy plaintext', () => {
-    // PQ: empty plaintext encrypts to empty ciphertext: estimate passes through unchanged.
-    expect(shieldedWriteGas(105_176n, '0x', '0x', false)).toBe(105_176n)
-    // ECDSA: adds 0 signature gas.
-    expect(shieldedWriteGas(21_000n, '0x', '0x', false, 0, 0n)).toBe(21_000n)
+  // Mirrors the seismic-alloy `gas_limit_from_twin_estimate` tests.
+  describe('gasLimitFromTwinEstimate', () => {
+    const LEN = 1_000
+    const compositions: Hex[] = [
+      `0x${'00'.repeat(LEN)}`,
+      `0x${'ff'.repeat(LEN)}`,
+      `0x${'00ff'.repeat(LEN / 2)}`,
+    ]
+    const shape = (
+      data: Hex,
+      create: boolean,
+      signatureGas: bigint,
+      authorizations = 0
+    ) => ({ data, create, authorizations, signatureGas })
+    // Independent of the implementation under test.
+    const meter = ({
+      data,
+      create,
+      authorizations,
+      signatureGas,
+    }: ReturnType<typeof shape>) => {
+      const bytes = hexToBytes(data)
+      const zeros = BigInt(bytes.filter((byte) => byte === 0).length)
+      const tokens = zeros + 4n * (BigInt(bytes.length) - zeros)
+      const base = create
+        ? 53_000n + 2n * BigInt(Math.ceil(bytes.length / 32))
+        : 21_000n
+      const intrinsic =
+        base + 4n * tokens + 25_000n * BigInt(authorizations) + signatureGas
+      const floor = 21_000n + 10n * tokens + signatureGas
+      return {
+        intrinsic,
+        floor,
+        poolMinimum: intrinsic > floor ? intrinsic : floor,
+      }
+    }
 
-    // 100 zero plaintext bytes -> 116 nonzero ciphertext bytes: Prague floor dominates.
-    const plain = `0x${'00'.repeat(100)}` as Hex
-    const ct = `0x${'ff'.repeat(116)}` as Hex
-    const pqPlainFloor = 21_000n + 10n * 100n + TX_SIGNATURE_GAS
-    const pqWireFloor = 21_000n + 10n * (116n * 4n) + TX_SIGNATURE_GAS
-    expect(shieldedWriteGas(pqPlainFloor, plain, ct, false)).toBe(pqWireFloor)
+    test('covers the actual transaction for any byte composition of twin and actual', () => {
+      for (const signatureGas of [0n, TX_SIGNATURE_GAS]) {
+        for (const create of [false, true]) {
+          for (const authorizations of [0, 2]) {
+            for (const twinData of compositions) {
+              for (const actualData of compositions) {
+                // The SDK's twin never carries an authorization list.
+                const twin = shape(twinData, create, signatureGas)
+                const actual = shape(
+                  actualData,
+                  create,
+                  signatureGas,
+                  authorizations
+                )
+                const twinGas = meter(twin)
+                const actualGas = meter(actual)
+                expect(
+                  seismicPoolGasMinimum(
+                    actualData,
+                    create,
+                    authorizations,
+                    signatureGas
+                  )
+                ).toBe(actualGas.poolMinimum)
 
-    const ecdsaPlainFloor = 21_000n + 10n * 100n
-    const ecdsaWireFloor = 21_000n + 10n * (116n * 4n)
-    expect(shieldedWriteGas(ecdsaPlainFloor, plain, ct, false, 0, 0n)).toBe(
-      ecdsaWireFloor
-    )
+                // An estimate that is exactly what the twin's own bytes require.
+                const limit = gasLimitFromTwinEstimate({
+                  estimate: twinGas.poolMinimum,
+                  twin,
+                  actual,
+                })
+                expect(limit).toBeGreaterThanOrEqual(actualGas.poolMinimum)
+                // The estimate is never lowered.
+                expect(limit).toBeGreaterThanOrEqual(twinGas.poolMinimum)
+
+                // An estimate that also pays for execution: the actual
+                // transaction keeps that execution gas on top of its own
+                // intrinsic gas.
+                for (const execution of [1n, 30_000n, 5_000_000n]) {
+                  const withExecution = gasLimitFromTwinEstimate({
+                    estimate: twinGas.intrinsic + execution,
+                    twin,
+                    actual,
+                  })
+                  expect(withExecution).toBeGreaterThanOrEqual(
+                    actualGas.intrinsic + execution
+                  )
+                  expect(withExecution).toBeGreaterThanOrEqual(
+                    actualGas.poolMinimum
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // The two extremes, spelled out: a twin of zero bytes against an actual
+      // with none (floor 21,000 + 10 * 4,000) ...
+      const zeros = shape(compositions[0], false, 0n)
+      const nonZeros = shape(compositions[1], false, 0n)
+      expect(meter(zeros).poolMinimum).toBe(31_000n)
+      expect(meter(nonZeros).poolMinimum).toBe(61_000n)
+      expect(
+        gasLimitFromTwinEstimate({
+          estimate: 31_000n,
+          twin: zeros,
+          actual: nonZeros,
+        })
+      ).toBe(61_000n)
+      // ... and the reverse, where the estimate already exceeds what the
+      // actual bytes need and is kept.
+      expect(
+        gasLimitFromTwinEstimate({
+          estimate: 61_000n,
+          twin: nonZeros,
+          actual: zeros,
+        })
+      ).toBe(61_000n)
+    })
+
+    test('does not double count wire gas when twin and actual cost the same', () => {
+      // Same zero / nonzero counts, different bytes: what two ciphertexts of
+      // one plaintext typically look like.
+      const twinData = `0x${'0001020304050607'.repeat(125)}` as Hex
+      const actualData = `0x${'0706050403020100'.repeat(125)}` as Hex
+      for (const signatureGas of [0n, TX_SIGNATURE_GAS]) {
+        const twin = shape(twinData, false, signatureGas)
+        const actual = shape(actualData, false, signatureGas)
+        expect(meter(twin)).toEqual(meter(actual))
+        const estimate = meter(twin).poolMinimum + 250_000n
+        expect(gasLimitFromTwinEstimate({ estimate, twin, actual })).toBe(
+          estimate
+        )
+      }
+
+      // Only the difference in intrinsic gas is added when the bytes do
+      // differ: 10 bytes turning from zero to nonzero cost 10 * (16 - 4).
+      expect(
+        gasLimitFromTwinEstimate({
+          estimate: 1_000_000n,
+          twin: shape(`0x${'00'.repeat(100)}`, false, 0n),
+          actual: shape(`0x${'ff'.repeat(10)}${'00'.repeat(90)}`, false, 0n),
+        })
+      ).toBe(1_000_120n)
+      // An authorization list is on the write only: 25,000 per tuple.
+      expect(
+        gasLimitFromTwinEstimate({
+          estimate: 1_000_000n,
+          twin: shape('0x', false, 0n),
+          actual: shape('0x', false, 0n, 2),
+        })
+      ).toBe(1_050_000n)
+    })
+
+    test('ECDSA and ML-DSA-65 differ by exactly the signature gas in the pool-minimum branch', () => {
+      const data = `0x${'ab'.repeat(200)}` as Hex
+      const ecdsa = shape(data, false, 0n)
+      const pq = shape(data, false, TX_SIGNATURE_GAS)
+      const ecdsaLimit = gasLimitFromTwinEstimate({
+        estimate: 0n,
+        twin: ecdsa,
+        actual: ecdsa,
+      })
+      const pqLimit = gasLimitFromTwinEstimate({
+        estimate: 0n,
+        twin: pq,
+        actual: pq,
+      })
+      // Floor-bound: 21,000 + 10 * 800.
+      expect(ecdsaLimit).toBe(29_000n)
+      expect(ecdsaLimit).toBe(seismicPoolGasMinimum(data, false, 0, 0n))
+      expect(pqLimit).toBe(
+        seismicPoolGasMinimum(data, false, 0, TX_SIGNATURE_GAS)
+      )
+      expect(pqLimit - ecdsaLimit).toBe(TX_SIGNATURE_GAS)
+    })
+
+    test('a twin signed with another scheme than the transaction is reconciled', () => {
+      // ECDSA-signed twin, ML-DSA-65-signed transaction: the estimate lacks
+      // the signature gas the transaction pays before execution.
+      const data = `0x${'ab'.repeat(20)}` as Hex
+      expect(
+        gasLimitFromTwinEstimate({
+          estimate: 500_000n,
+          twin: shape(data, false, 0n),
+          actual: shape(data, false, TX_SIGNATURE_GAS),
+        })
+      ).toBe(500_000n + TX_SIGNATURE_GAS)
+    })
   })
 })
