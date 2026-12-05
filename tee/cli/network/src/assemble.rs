@@ -46,6 +46,7 @@ use std::process::ExitCode;
 use alloy_primitives::Address;
 use anyhow::{Context as _, bail};
 use clap::Args;
+use seismic_crypto::pq::{Kem, TxKem};
 use seismic_manifest::{
     EthManifest, MeasurementsManifest, NetworkManifestV1, SummitManifest, render,
 };
@@ -153,7 +154,6 @@ pub async fn assemble(
     inputs: &AssembleInputs<'_>,
     derive: &impl Derivations,
 ) -> anyhow::Result<Assembled> {
-    use seismic_crypto::pq::{Kem, TxKem};
     // Encapsulation checks both the encoded width and the FIPS 203 modulus condition.
     TxKem::encapsulate(inputs.founding_tx_io_pk).context("invalid founding KEM key")?;
     let genesis: serde_json::Value = serde_json::from_slice(inputs.reth_genesis.bytes())
