@@ -140,6 +140,11 @@ export {
   testNativeBalanceOnNode,
 } from '@sviem-tests/tests/balance.ts'
 
+export {
+  testRawSignedSeismicTx,
+  testStandardTxTypes,
+} from '@sviem-tests/tests/signingPaths.ts'
+
 export { testRngDifferentPersProducesDifferentResults } from '@sviem-tests/tests/rngUniqueness.ts'
 
 export {

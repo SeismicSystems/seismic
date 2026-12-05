@@ -171,6 +171,7 @@ export const testSignedCallWithExplicitNonce = async ({
   })
   const nonce = pendingNonce + 5
 
+  const version = await publicClient.request({ method: 'web3_clientVersion' })
   const call = walletClient.signedCall({
     to: address,
     data: calldata,
@@ -178,7 +179,6 @@ export const testSignedCallWithExplicitNonce = async ({
     nonce,
   })
 
-  const version = await publicClient.request({ method: 'web3_clientVersion' })
   if (/anvil/i.test(version)) {
     // Sanvil validates the nonce after authenticating the calldata.
     await expect(call).rejects.toThrow(/nonce too high/i)

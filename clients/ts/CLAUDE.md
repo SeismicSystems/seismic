@@ -74,6 +74,19 @@ bun run viem:test         # connects to http://127.0.0.1:8545 by default
 - `RPC_URL` — HTTP RPC URL (default: `http://127.0.0.1:8545`)
 - `WS_URL` — WebSocket URL (default: derived from `RPC_URL` by replacing `http` with `ws`)
 
+**Suites.** The live tests are written once, in `tests/seismic-viem/src/live-suite.ts`, and run per signing method by two files:
+
+- `live-classic.test.ts` — every classic (secp256k1 ECDSA) signing method: a private key, the test mnemonic, an external signer (`toAccount`) and a node-managed JSON-RPC account. It also holds the `No signer` tests (precompiles, WebSocket, pure helpers).
+- `live-pq.test.ts` — every post-quantum (ML-DSA-65) signing method: a seed (`privateKeyToPqAccount`), the test mnemonic (`mnemonicToPqAccount`), an external signer (`toPqAccount`) and a node-managed JSON-RPC account. It also holds the post-quantum node features (the `0x6B` precompile).
+
+Under each signing method the tests are split by what they need from the node: `transparent` (no encrypted calldata) and `shielded (needs ML-KEM)` (shielded writes, signed reads, signed gas estimates). One method per scheme runs every test; the others run the tests whose requests depend on the signer (see `Scope` in `live-suite.ts`). Both files must pass in full against a current node.
+
+Against a node that predates ML-KEM and ML-DSA (33-byte TEE key), `live-classic.test.ts` passes except for its `shielded (needs ML-KEM)` groups, and `live-pq.test.ts` fails. To check that, run without `--bail`:
+
+```bash
+RPC_URL=http://127.0.0.1:8545 bun run --cwd tests/seismic-viem test src/live-classic.test.ts
+```
+
 **Anvil tests** require `sanvil` on PATH (install via `sfoundryup`).
 
 **Reth tests** run the binary at `SRETH_BIN` if set (CI sets it to a prebuilt nightly via the monorepo's [setup-sreth action](../../.github/actions/setup-sreth/action.yml)); otherwise the mise task builds and runs the sibling [seismic-reth](https://github.com/SeismicSystems/seismic-reth) checkout at `../../seismic-reth`.
