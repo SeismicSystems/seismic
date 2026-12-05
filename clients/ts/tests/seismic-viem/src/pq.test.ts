@@ -449,6 +449,16 @@ describe('PQ accounts and isPqAccount', () => {
     expect(aesKey).toBe(deriveAesKey(secret, AesKeyDomain.TxRequest))
     expect(responseAesKey).toBe(deriveAesKey(secret, AesKeyDomain.TxResponse))
   })
+
+  test('getEncryption names a node that does not serve an ML-KEM-768 key', () => {
+    // A pre-PQ node returns a 33-byte compressed secp256k1 key.
+    const secp256k1Key = `02${'11'.repeat(32)}`
+    for (const key of [secp256k1Key, `0x${secp256k1Key}`]) {
+      expect(() => getEncryption(key)).toThrow(
+        'node is not ML-KEM-768 enabled (got 33-byte TEE key, expected 1184)'
+      )
+    }
+  })
 })
 
 for (const messageVersion of [2, 3]) {

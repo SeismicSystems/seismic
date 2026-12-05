@@ -29,7 +29,7 @@ import { shieldedPublicActions } from '@sviem/actions/public.ts'
 import type { ShieldedWalletActions } from '@sviem/actions/wallet.ts'
 import { shieldedWalletActions } from '@sviem/actions/wallet.ts'
 import { AesKeyDomain, deriveAesKey } from '@sviem/crypto/aes.ts'
-import { txKem } from '@sviem/crypto/pq.ts'
+import { TX_ENCAPSULATION_KEY_LENGTH, txKem } from '@sviem/crypto/pq.ts'
 import type {
   DepositContractPublicActions,
   DepositContractWalletActions,
@@ -175,9 +175,14 @@ export const getEncryption = (
   responseAesKey: Hex
   encapsulatedKey: Hex
 } => {
-  const { cipherText, sharedSecret } = txKem.encapsulate(
-    hexToBytes(`0x${networkPk.replace(/^0x/, '')}`)
-  )
+  const encapsulationKey = hexToBytes(`0x${networkPk.replace(/^0x/, '')}`)
+  if (encapsulationKey.length !== TX_ENCAPSULATION_KEY_LENGTH) {
+    // e.g. a pre-PQ node returns a 33-byte compressed secp256k1 key.
+    throw new Error(
+      `node is not ML-KEM-768 enabled (got ${encapsulationKey.length}-byte TEE key, expected ${TX_ENCAPSULATION_KEY_LENGTH})`
+    )
+  }
+  const { cipherText, sharedSecret } = txKem.encapsulate(encapsulationKey)
   const secret = bytesToHex(sharedSecret).slice(2)
   return {
     aesKey: deriveAesKey(secret, AesKeyDomain.TxRequest),
