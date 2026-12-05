@@ -67,6 +67,10 @@ jobs:
       - run: mise run test::integration::sanvil
 
   test-sreth:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [classic, pq]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -89,4 +93,4 @@ jobs:
       # seismic-reth checkout.
       - env:
           SRETH_BIN: ${{ steps.sreth.outputs.seismic-reth-path }}
-        run: mise run test::integration::sreth
+        run: mise run test::integration::sreth src/live-${{ matrix.suite }}.test.ts

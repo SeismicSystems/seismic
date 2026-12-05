@@ -4,10 +4,15 @@ import type { Address, Hex } from 'viem'
 import {
   bytesToHex,
   concatHex,
+  createWalletClient,
+  custom,
   fromRlp,
   hashMessage,
+  hexToBigInt,
   hexToBytes,
   keccak256,
+  numberToHex,
+  recoverAddress,
   serializeTransaction,
   sha256,
   sliceHex,
@@ -24,6 +29,19 @@ import {
   splitPqSignature,
   toPqAccount,
 } from '@sviem/accounts/pqAccount.ts'
+import { encryptionActions } from '@sviem/actions/encryption.ts'
+import { sanvil } from '@sviem/chain.ts'
+import { createShieldedWalletClient, getEncryption } from '@sviem/client.ts'
+import {
+  encodeSeismicMetadataAsAAD,
+  encodeSeismicResponseAAD,
+} from '@sviem/crypto/aead.ts'
+import {
+  AesGcmCrypto,
+  AesKeyDomain,
+  RESPONSE_FORMAT_VERSION,
+  deriveAesKey,
+} from '@sviem/crypto/aes.ts'
 import {
   ML_DSA_65_SCHEME_ID,
   TX_PUBLIC_KEY_LENGTH,
@@ -31,13 +49,18 @@ import {
   txKem,
   txSignatureScheme,
 } from '@sviem/crypto/pq.ts'
+import { ML_DSA_65_SIGNATURE_GAS, TX_SIGNATURE_GAS } from '@sviem/tx/gas.ts'
+import type { TxSeismicMetadata } from '@sviem/tx/metadata.ts'
 import {
   appendPqSignature,
   parsePqSignedTransaction,
   parseSeismicSignedTransaction,
 } from '@sviem/tx/pqCodec.ts'
+import { serializeSeismicTransaction } from '@sviem/tx/seismicTx.ts'
+import { signSeismicTxTypedData } from '@sviem/tx/signSeismicTypedData.ts'
 
-type Vector = {
+// Known-answer cross-implementation vectors (Rust <-> TypeScript).
+type SeismicVector = {
   raw: Hex
   signingHash: Hex
   txHash: Hex
@@ -51,11 +74,21 @@ type Vector = {
   responsePlaintext?: Hex
 }
 
+type StandardVector = {
+  raw: Hex
+  signingHash: Hex
+  txHash: Hex
+  sender: Address
+}
+
 const vectors = JSON.parse(
   readFileSync(new URL('../fixtures/pq-vectors.json', import.meta.url), 'utf8')
 ) as {
-  shieldedWrite: Vector
-  signedRead: Vector
+  shieldedWrite: SeismicVector
+  signedRead: SeismicVector
+  pqEip1559: StandardVector
+  ecdsaShieldedWrite: SeismicVector
+  ecdsaEip1559: StandardVector
   signer: {
     mnemonic: string
     path: string
@@ -63,38 +96,63 @@ const vectors = JSON.parse(
     publicKey: Hex
     address: Address
   }
+  ecdsaSigner: {
+    privateKey: Hex
+    address: Address
+  }
   tee: { seed: Hex; encapsulationKey: Hex }
 }
-const { signer, tee } = vectors
+const { signer, ecdsaSigner, tee } = vectors
 
-const ANVIL_ECDSA_PRIVATE_KEY: Hex =
-  '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'
 const SECP256K1_N =
   0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
 const ANVIL_ECDSA_MNEMONIC =
   'test test test test test test test test test test test junk'
 
-/** Decodes a PQ 0x4a vector's envelope into its 15 tx fields and `[schemeId, pk, sig]`. */
+const num = (field: Hex): bigint => (field === '0x' ? 0n : hexToBigInt(field))
+
+/** Decodes a PQ 0x4a vector's envelope into its 15 tx fields and `[0x01, pk, sig]`. */
 const decodePq4a = (raw: Hex) => {
   expect(sliceHex(raw, 0, 1)).toBe('0x4a')
   const items = fromRlp(sliceHex(raw, 1), 'hex') as (Hex | Hex[])[]
   expect(items).toHaveLength(16)
   const fields = items.slice(0, 15) as Hex[]
+  const [kind, token] = items[4] as Hex[]
   const sigTuple = items[15] as Hex[]
   expect(Array.isArray(sigTuple)).toBe(true)
   expect(sigTuple).toHaveLength(3)
+  const metadata: TxSeismicMetadata = {
+    sender: signer.address,
+    legacyFields: {
+      chainId: Number(num(fields[0])),
+      nonce: Number(num(fields[1])),
+      to: fields[5],
+      value: num(fields[6]),
+    },
+    seismicElements: {
+      encapsulatedKey: fields[7],
+      encryptionNonce: fields[8],
+      messageVersion: Number(num(fields[9])),
+      recentBlockHash: fields[10],
+      expiresAtBlock: num(fields[11]),
+      signedRead: fields[12] === '0x01',
+    },
+  }
   return {
     fields,
+    gasPayment: { kind, token },
     schemeId: sigTuple[0],
     publicKey: sigTuple[1],
     signature: sigTuple[2],
+    metadata,
   }
 }
 
 for (const name of ['shieldedWrite', 'signedRead'] as const) {
   const vector = vectors[name]
   describe(`PQ known-answer vector: ${name}`, () => {
-    const { fields, schemeId, publicKey, signature } = decodePq4a(vector.raw)
+    const { fields, gasPayment, schemeId, publicKey, signature, metadata } =
+      decodePq4a(vector.raw)
 
     test('envelope: type ‖ rlp([15 fields, [0x01, public_key, signature]])', () => {
       expect(schemeId).toBe(ML_DSA_65_SCHEME_ID)
@@ -112,9 +170,40 @@ for (const name of ['shieldedWrite', 'signedRead'] as const) {
       expect(keccak256(parsed.unsigned)).toBe(vector.signingHash)
       expect(parsed.valid).toBe(true)
       expect(parsed.from).toBe(vector.sender)
+      expect(
+        txSignatureScheme.verify(
+          hexToBytes(signature),
+          hexToBytes(vector.signingHash),
+          hexToBytes(signer.publicKey)
+        )
+      ).toBe(true)
+      expect(parseSeismicSignedTransaction(vector.raw)).toEqual(parsed)
+    })
 
-      const dual = parseSeismicSignedTransaction(vector.raw)
-      expect(dual).toEqual(parsed)
+    test('the serializer and account rebuild the same unsigned tx', async () => {
+      expect(gasPayment).toEqual({ kind: '0x', token: '0x' })
+      const tx = {
+        type: 'seismic' as const,
+        chainId: metadata.legacyFields.chainId,
+        nonce: metadata.legacyFields.nonce,
+        gasPrice: num(fields[2]),
+        gas: num(fields[3]),
+        to: fields[5],
+        value: metadata.legacyFields.value,
+        data: fields[13],
+        ...metadata.seismicElements,
+      }
+      const unsigned = serializeSeismicTransaction(tx)
+      expect(keccak256(unsigned)).toBe(vector.signingHash)
+      // Signatures are randomized: re-sign, then verify rather than compare.
+      const account = mnemonicToPqAccount(signer.mnemonic)
+      const raw = await account.signTransaction(tx, {
+        serializer: serializeSeismicTransaction,
+      })
+      const parsed = parsePqSignedTransaction(raw)
+      expect(parsed.unsigned).toBe(unsigned)
+      expect(parsed.valid).toBe(true)
+      expect(parsed.from).toBe(vector.sender)
     })
 
     test('KEM: deterministic encapsulation and decapsulation', () => {
@@ -130,8 +219,169 @@ for (const name of ['shieldedWrite', 'signedRead'] as const) {
         vector.sharedSecret
       )
     })
+
+    const secret = vector.sharedSecret.slice(2)
+    const actions = encryptionActions(
+      deriveAesKey(secret, AesKeyDomain.TxRequest),
+      deriveAesKey(secret, AesKeyDomain.TxResponse),
+      vector.encapsulatedKey
+    )
+
+    test('calldata: AAD and AES-GCM under the shared secret', async () => {
+      const aad = encodeSeismicMetadataAsAAD(metadata)
+      expect(bytesToHex(aad)).toBe(vector.aad)
+      // The vectors use a short AEAD nonce, which `encrypt` (12-byte hex
+      // nonces only) does not take; pass it as a number instead.
+      const request = new AesGcmCrypto(actions.getEncryption())
+      expect(await request.decrypt(fields[13], num(fields[8]), aad)).toBe(
+        vector.plaintextCalldata
+      )
+      expect(
+        await request.encrypt(vector.plaintextCalldata, num(fields[8]), aad)
+      ).toBe(fields[13])
+    })
+
+    if (vector.encryptedResponse) {
+      test('signed-read response decrypts', async () => {
+        expect(await actions.decrypt(vector.encryptedResponse, metadata)).toBe(
+          vector.responsePlaintext!
+        )
+      })
+    }
   })
 }
+
+const typedWrites: (StandardVector & {
+  name: string
+  plaintextCalldata: Hex
+})[] = JSON.parse(
+  readFileSync(
+    new URL('../fixtures/pq-typed-writes.json', import.meta.url),
+    'utf8'
+  )
+)
+
+for (const vector of typedWrites) {
+  test(`Rust/TS encrypted EIP-712 write: ${vector.name}`, async () => {
+    const parsed = parseSeismicSignedTransaction(vector.raw)
+    expect(parsed.valid).toBe(true)
+    expect(parsed.from).toBe(vector.sender)
+    expect(keccak256(vector.raw)).toBe(vector.txHash)
+    const fields = fromRlp(sliceHex(parsed.unsigned, 1), 'hex') as Hex[]
+    expect(num(fields[9])).toBe(2n)
+    if (parsed.signatureScheme === 'ml-dsa-65') {
+      expect(fields[5]).toBe('0x') // CREATE
+      expect(fields[4] as unknown as Hex[]).toEqual([
+        '0x02',
+        '0x0000000000000000000000000000000000000021',
+      ])
+      expect(
+        txSignatureScheme.verify(
+          hexToBytes(parsed.signature),
+          hexToBytes(vector.signingHash),
+          hexToBytes(parsed.publicKey)
+        )
+      ).toBe(true)
+    } else {
+      expect(fields[14]).toHaveLength(1)
+      expect(
+        await recoverAddress({
+          hash: vector.signingHash,
+          signature: {
+            r: toHex(num(parsed.r), { size: 32 }),
+            s: toHex(num(parsed.s), { size: 32 }),
+            yParity: parsed.yParity,
+          },
+        })
+      ).toBe(vector.sender)
+    }
+    const shared = txKem.decapsulate(
+      hexToBytes(fields[7]),
+      txKem.keygen(hexToBytes(tee.seed)).secretKey
+    )
+    const aad = encodeSeismicMetadataAsAAD({
+      sender: vector.sender,
+      legacyFields: {
+        chainId: Number(num(fields[0])),
+        nonce: Number(num(fields[1])),
+        to: fields[5] === '0x' ? null : fields[5],
+        value: num(fields[6]),
+      },
+      seismicElements: {
+        encapsulatedKey: fields[7],
+        encryptionNonce: fields[8],
+        messageVersion: 2,
+        recentBlockHash: fields[10],
+        expiresAtBlock: num(fields[11]),
+        signedRead: false,
+      },
+    })
+    const aes = new AesGcmCrypto(
+      deriveAesKey(bytesToHex(shared).slice(2), AesKeyDomain.TxRequest)
+    )
+    expect(await aes.decrypt(fields[13], num(fields[8]), aad)).toBe(
+      vector.plaintextCalldata
+    )
+  })
+}
+
+describe('Cross-implementation wire vectors: PQ 0x02, ECDSA 0x02, ECDSA 0x4a', () => {
+  test('pqEip1559 verifies under PQ and dual parsers with [0x01, pk, sig]', () => {
+    const v = vectors.pqEip1559
+    expect(sliceHex(v.raw, 0, 1)).toBe('0x02')
+    expect(keccak256(v.raw)).toBe(v.txHash)
+    const parsed = parsePqSignedTransaction(v.raw)
+    expect(parsed.signatureScheme).toBe('ml-dsa-65')
+    expect(keccak256(parsed.unsigned)).toBe(v.signingHash)
+    expect(parsed.valid).toBe(true)
+    expect(parsed.from).toBe(v.sender)
+    expect(parseSeismicSignedTransaction(v.raw)).toEqual(parsed)
+  })
+
+  test('ecdsaEip1559 verifies under dual parser with standard (yParity, r, s)', () => {
+    const v = vectors.ecdsaEip1559
+    expect(sliceHex(v.raw, 0, 1)).toBe('0x02')
+    expect(keccak256(v.raw)).toBe(v.txHash)
+    const parsed = parseSeismicSignedTransaction(v.raw)
+    expect(parsed.signatureScheme).toBe('ecdsa')
+    expect(keccak256(parsed.unsigned)).toBe(v.signingHash)
+    expect(parsed.valid).toBe(true)
+    expect(parsed.from).toBe(ecdsaSigner.address)
+  })
+
+  test('ecdsaShieldedWrite verifies ML-KEM-768 encryption + ECDSA (yParity, r, s)', async () => {
+    const v = vectors.ecdsaShieldedWrite
+    expect(sliceHex(v.raw, 0, 1)).toBe('0x4a')
+    expect(keccak256(v.raw)).toBe(v.txHash)
+    const items = fromRlp(sliceHex(v.raw, 1), 'hex') as Hex[]
+    // 15 unsigned fields + yParity, r, s = 18 items
+    expect(items).toHaveLength(18)
+    expect(items[7]).toBe(v.encapsulatedKey)
+
+    const parsed = parseSeismicSignedTransaction(v.raw)
+    expect(parsed.signatureScheme).toBe('ecdsa')
+    expect(keccak256(parsed.unsigned)).toBe(v.signingHash)
+    expect(parsed.valid).toBe(true)
+    expect(parsed.from).toBe(ecdsaSigner.address)
+
+    // Verify TEE ML-KEM-768 decapsulation & AES-GCM decryption of calldata
+    const teeKeys = txKem.keygen(hexToBytes(tee.seed))
+    const decapped = bytesToHex(
+      txKem.decapsulate(hexToBytes(v.encapsulatedKey), teeKeys.secretKey)
+    )
+    expect(decapped).toBe(v.sharedSecret)
+    const aes = new AesGcmCrypto(
+      deriveAesKey(decapped.slice(2), AesKeyDomain.TxRequest)
+    )
+    expect(
+      await aes.decrypt(
+        items[13],
+        toHex(num(items[8]), { size: 12 }),
+        hexToBytes(v.aad)
+      )
+    ).toBe(v.plaintextCalldata)
+  })
+})
 
 describe('PQ accounts and isPqAccount', () => {
   test('isPqAccount distinguishes PQ accounts from ECDSA and non-accounts', () => {
@@ -141,7 +391,7 @@ describe('PQ accounts and isPqAccount', () => {
       publicKey: signer.publicKey,
       sign: () => bytesToHex(new Uint8Array(TX_SIGNATURE_LENGTH)),
     })
-    const ecdsaPriv = privateKeyToAccount(ANVIL_ECDSA_PRIVATE_KEY)
+    const ecdsaPriv = privateKeyToAccount(ecdsaSigner.privateKey)
     const ecdsaMnem = mnemonicToAccount(ANVIL_ECDSA_MNEMONIC)
 
     expect(isPqAccount(pqPriv)).toBe(true)
@@ -187,7 +437,7 @@ describe('PQ accounts and isPqAccount', () => {
     ).toBe(true)
   })
 
-  test('PQ accounts sign EIP-2930 and EIP-1559 with [0x01, pk, sig] and reject Legacy/4844/7702', async () => {
+  test('only EIP-2930, EIP-1559 and Seismic txs are PQ signed; Legacy/4844/7702 rejected', async () => {
     const account = privateKeyToPqAccount(signer.seed)
     const base = {
       chainId: 31337,
@@ -211,11 +461,9 @@ describe('PQ accounts and isPqAccount', () => {
       expect(parsed.from).toBe(account.address)
       expect(parseSeismicSignedTransaction(signed)).toEqual(parsed)
     }
-
     await expect(
       account.signTransaction({ ...base, type: 'legacy', gasPrice: 1n })
     ).rejects.toThrow('cannot be post-quantum signed')
-
     await expect(
       account.signTransaction({
         ...base,
@@ -227,7 +475,6 @@ describe('PQ accounts and isPqAccount', () => {
         ],
       })
     ).rejects.toThrow('cannot be post-quantum signed')
-
     await expect(
       account.signTransaction({
         ...base,
@@ -273,34 +520,6 @@ describe('PQ accounts and isPqAccount', () => {
     )
   })
 
-  test('appendPqSignature rejects Legacy, 4844, 7702', () => {
-    const pk = signer.publicKey
-    const sig = bytesToHex(new Uint8Array(TX_SIGNATURE_LENGTH))
-    const legacyUnsigned = serializeTransaction({
-      type: 'legacy',
-      chainId: 31337,
-      nonce: 0,
-      gasPrice: 1n,
-      gas: 21_000n,
-      to: signer.address,
-    })
-    expect(() => appendPqSignature(legacyUnsigned, pk, sig)).toThrow(
-      'cannot be post-quantum signed'
-    )
-    const eip7702Unsigned = serializeTransaction({
-      type: 'eip7702',
-      chainId: 31337,
-      nonce: 0,
-      maxFeePerGas: 1n,
-      gas: 21_000n,
-      to: signer.address,
-      authorizationList: [],
-    })
-    expect(() => appendPqSignature(eip7702Unsigned, pk, sig)).toThrow(
-      'cannot be post-quantum signed'
-    )
-  })
-
   test('appendPqSignature rejects a wrong unsigned field count', () => {
     const pk = signer.publicKey
     const sig = bytesToHex(new Uint8Array(TX_SIGNATURE_LENGTH))
@@ -323,12 +542,136 @@ describe('PQ accounts and isPqAccount', () => {
       'Invalid transaction field count'
     )
   })
+
+  test('an external signer signs through the same account interface', async () => {
+    const keys = txSignatureScheme.keygen(hexToBytes(signer.seed))
+    const account = toPqAccount({
+      publicKey: signer.publicKey,
+      sign: async (digest) =>
+        bytesToHex(txSignatureScheme.sign(hexToBytes(digest), keys.secretKey)),
+    })
+    expect(account.address).toBe(signer.address)
+    const parsed = parsePqSignedTransaction(
+      await account.signTransaction({
+        type: 'eip1559',
+        chainId: 31337,
+        nonce: 0,
+        gas: 105_176n,
+        maxFeePerGas: 1n,
+        to: account.address,
+      })
+    )
+    expect(parsed.valid).toBe(true)
+    expect(parsed.from).toBe(signer.address)
+  })
+
+  test('the signature gas surcharge is 16 per byte of key and signature', () => {
+    expect(TX_SIGNATURE_GAS).toBe(84_176n)
+    expect(ML_DSA_65_SIGNATURE_GAS).toBe(84_176n)
+  })
+
+  test('getEncryption encapsulates to the TEE key', () => {
+    const { aesKey, responseAesKey, encapsulatedKey } = getEncryption(
+      tee.encapsulationKey
+    )
+    const teeKeys = txKem.keygen(hexToBytes(tee.seed))
+    const secret = bytesToHex(
+      txKem.decapsulate(hexToBytes(encapsulatedKey), teeKeys.secretKey)
+    ).slice(2)
+    expect(aesKey).toBe(deriveAesKey(secret, AesKeyDomain.TxRequest))
+    expect(responseAesKey).toBe(deriveAesKey(secret, AesKeyDomain.TxResponse))
+  })
+
+  test('getEncryption names a node that does not serve an ML-KEM-768 key', () => {
+    // A pre-PQ node returns a 33-byte compressed secp256k1 key.
+    const secp256k1Key = `02${'11'.repeat(32)}`
+    for (const key of [secp256k1Key, `0x${secp256k1Key}`]) {
+      expect(() => getEncryption(key)).toThrow(
+        'node is not ML-KEM-768 enabled (got 33-byte TEE key, expected 1184)'
+      )
+    }
+  })
 })
 
-describe('Dual parser (parseSeismicSignedTransaction) with ECDSA', () => {
-  const ecdsa = privateKeyToAccount(ANVIL_ECDSA_PRIVATE_KEY)
+for (const messageVersion of [2, 3]) {
+  test(`raw and typed PQ signing agree for message version ${messageVersion}`, async () => {
+    const { fields, metadata } = decodePq4a(vectors.shieldedWrite.raw)
+    const account = privateKeyToPqAccount(signer.seed)
+    const client = createWalletClient({
+      account,
+      transport: custom({
+        request: async () => {
+          throw new Error('unexpected RPC')
+        },
+      }),
+    })
+    const tx = {
+      type: 'seismic' as const,
+      ...metadata.legacyFields,
+      ...metadata.seismicElements,
+      messageVersion,
+      gasPrice: num(fields[2]),
+      gas: num(fields[3]),
+      data: fields[13],
+    }
+    const unsigned = serializeSeismicTransaction(tx)
+    const { signature } = await signSeismicTxTypedData(client, tx)
+    expect(signature.signatureScheme).toBe('ml-dsa-65')
+    const raw = appendPqSignature(
+      unsigned,
+      signature.pqPublicKey,
+      signature.pqSignature
+    )
+    expect(parsePqSignedTransaction(raw).from).toBe(account.address)
+    const direct = await account.signTransaction(tx, {
+      serializer: serializeSeismicTransaction,
+    })
+    expect(parsePqSignedTransaction(direct).from).toBe(account.address)
+    const items = fromRlp(sliceHex(raw, 1), 'hex') as (Hex | Hex[])[]
+    items[13] = '0x'
+    const invalid = parsePqSignedTransaction(concatHex(['0x4a', toRlp(items)]))
+    expect(invalid.valid).toBe(false)
+    expect(invalid.from).toBeUndefined()
+  })
+}
 
-  test('parses and verifies ECDSA Legacy, EIP-2930, EIP-1559, EIP-4844, and EIP-7702', async () => {
+// This digest is pinned independently in reth's test_typed_data_tx_hash.
+test('direct Seismic signing matches the Rust EIP-712 digest', async () => {
+  const account = toPqAccount({
+    publicKey: signer.publicKey,
+    sign: (digest) => {
+      expect(digest).toBe(
+        '0x0e4469e8c75fb46ab2db4fde955588b581de54e4153f04b34d7b7b1c749a4ff8'
+      )
+      return bytesToHex(new Uint8Array(TX_SIGNATURE_LENGTH))
+    },
+  })
+  await account.signTransaction(
+    {
+      type: 'seismic',
+      chainId: 5124,
+      nonce: 48,
+      gasPrice: 360000n,
+      gas: 169477n,
+      to: '0x3aB946eEC2553114040dE82D2e18798a51cf1e14',
+      value: 1000000000000000n,
+      data: '0x4e69e56c3bb999b8c98772ebb32aebcbd43b33e9e65a46333dfe6636f37f3009e93bad334235aec73bd54d11410e64eb2cab4da8',
+      encapsulatedKey: bytesToHex(new Uint8Array(txKem.lengths.cipherText!)),
+      encryptionNonce: '0x7da3a99bf0f90d56551d99ea',
+      messageVersion: 2,
+      recentBlockHash:
+        '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef',
+      expiresAtBlock: 1000000n,
+      signedRead: false,
+    },
+    { serializer: serializeSeismicTransaction }
+  )
+})
+
+describe('Dual-scheme ECDSA compatibility (shielded KEM 0x4a + all standard tx types)', () => {
+  const ecdsa = privateKeyToAccount(ecdsaSigner.privateKey)
+
+  test('ECDSA signs Legacy, EIP-2930, EIP-1559, EIP-4844, EIP-7702 and parses via dual parser', async () => {
     const base = {
       chainId: 31337,
       nonce: 1,
@@ -341,8 +684,7 @@ describe('Dual parser (parseSeismicSignedTransaction) with ECDSA', () => {
       chainId: 31337,
       nonce: 2,
     })
-
-    const txs = [
+    for (const tx of [
       { ...base, type: 'legacy' as const, gasPrice: 1n },
       { ...base, type: 'eip2930' as const, gasPrice: 1n, accessList: [] },
       {
@@ -368,9 +710,7 @@ describe('Dual parser (parseSeismicSignedTransaction) with ECDSA', () => {
         maxPriorityFeePerGas: 1n,
         authorizationList: [auth],
       },
-    ]
-
-    for (const tx of txs) {
+    ]) {
       const signed = await ecdsa.signTransaction(tx)
       const parsed = parseSeismicSignedTransaction(signed)
       expect(parsed.signatureScheme).toBe('ecdsa')
@@ -379,7 +719,163 @@ describe('Dual parser (parseSeismicSignedTransaction) with ECDSA', () => {
     }
   })
 
+  test('ECDSA Seismic 0x4a supports EIP-712 + non-empty authorizationList with ML-KEM-768', async () => {
+    const { fields, metadata } = decodePq4a(vectors.shieldedWrite.raw)
+    const auth = await ecdsa.experimental_signAuthorization({
+      contractAddress: '0x0000000000000000000000000000000000000042',
+      chainId: metadata.legacyFields.chainId,
+      nonce: 0,
+    })
+    const client = createWalletClient({
+      account: ecdsa,
+      transport: custom({
+        request: async () => {
+          throw new Error('unexpected RPC')
+        },
+      }),
+    })
+    const tx = {
+      type: 'seismic' as const,
+      ...metadata.legacyFields,
+      ...metadata.seismicElements,
+      messageVersion: 2,
+      gasPrice: num(fields[2]),
+      gas: num(fields[3]),
+      data: fields[13],
+      authorizationList: [auth],
+    }
+    const { signature } = await signSeismicTxTypedData(client, tx)
+    expect('signatureScheme' in signature).toBe(false)
+    if ('signatureScheme' in signature) throw new Error('Expected ECDSA')
+    const raw = serializeSeismicTransaction(tx, {
+      r: signature.r,
+      s: signature.s,
+      yParity: Number(signature.yParity) as 0 | 1,
+    })
+    const parsed = parseSeismicSignedTransaction(raw)
+    expect(parsed.signatureScheme).toBe('ecdsa')
+    expect(parsed.valid).toBe(true)
+    expect(parsed.from).toBe(ecdsa.address)
+  })
+
+  test('createShieldedWalletClient with ECDSA account uses ML-KEM-768 and signs signedCall via EIP-712 ECDSA', async () => {
+    const calls: { method: string; params?: readonly unknown[] }[] = []
+    const teeKeys = txKem.keygen(hexToBytes(tee.seed))
+    const blockHash = `0x${'11'.repeat(32)}` as Hex
+    const client = await createShieldedWalletClient({
+      account: ecdsa,
+      chain: sanvil,
+      cacheTime: 0,
+      transport: custom({
+        request: async ({ method, params }) => {
+          calls.push({ method, params })
+          switch (method) {
+            case 'seismic_getTeePublicKey':
+              return tee.encapsulationKey
+            case 'eth_chainId':
+              return numberToHex(sanvil.id)
+            case 'eth_getTransactionCount':
+              return '0x0'
+            case 'eth_gasPrice':
+              return '0x1'
+            case 'eth_getBlockByNumber':
+              return {
+                number: '0x1',
+                hash: blockHash,
+                gasLimit: '0x1000000',
+                gasUsed: '0x0',
+                transactions: [],
+                timestamp: '0x1',
+                baseFeePerGas: null,
+              }
+            case 'eth_call': {
+              const req = params?.[0] as {
+                data: { message: { encapsulatedKey: Hex } }
+                signature: Record<string, unknown>
+              }
+              expect(hexToBytes(req.data.message.encapsulatedKey)).toHaveLength(
+                txKem.lengths.cipherText!
+              )
+              expect(req.signature).toHaveProperty('r')
+              expect(req.signature).toHaveProperty('s')
+              expect(req.signature).toHaveProperty('yParity')
+              expect(req.signature).not.toHaveProperty('signatureScheme')
+              // Decapsulate on the TEE side to prove ML-KEM-768 matches client
+              const decapped = bytesToHex(
+                txKem.decapsulate(
+                  hexToBytes(req.data.message.encapsulatedKey),
+                  teeKeys.secretKey
+                )
+              ).slice(2)
+              expect(deriveAesKey(decapped, AesKeyDomain.TxRequest)).toBe(
+                client.getEncryption()
+              )
+              // Encrypt a signed-read response under TxResponse key
+              const respAes = new AesGcmCrypto(
+                deriveAesKey(decapped, AesKeyDomain.TxResponse)
+              )
+              const respIv = '0x00112233445566778899aabb' as Hex
+              const respAad = encodeSeismicResponseAAD(
+                {
+                  sender: ecdsa.address,
+                  legacyFields: {
+                    chainId: sanvil.id,
+                    nonce: 0,
+                    to: '0x0000000000000000000000000000000000000042',
+                    value: 0n,
+                  },
+                  seismicElements: {
+                    encapsulatedKey: req.data.message.encapsulatedKey,
+                    encryptionNonce: toHex(
+                      BigInt(
+                        (
+                          req.data.message as unknown as {
+                            encryptionNonce: Hex | bigint
+                          }
+                        ).encryptionNonce
+                      ),
+                      { size: 12 }
+                    ),
+                    messageVersion: 2,
+                    recentBlockHash: blockHash,
+                    expiresAtBlock: 101n,
+                    signedRead: true,
+                  },
+                },
+                RESPONSE_FORMAT_VERSION
+              )
+              const respCt = await respAes.encrypt(
+                '0x000000000000000000000000000000000000000000000000000000000000002a',
+                respIv,
+                respAad
+              )
+              return concatHex([
+                toHex(RESPONSE_FORMAT_VERSION, { size: 1 }),
+                respIv,
+                respCt,
+              ])
+            }
+            default:
+              throw new Error(`Unexpected RPC ${method}`)
+          }
+        },
+      }),
+    })
+
+    const res = await client.signedCall({
+      to: '0x0000000000000000000000000000000000000042',
+      data: '0x12345678',
+    })
+    expect(res.data).toBe(
+      '0x000000000000000000000000000000000000000000000000000000000000002a'
+    )
+    expect(calls.some(({ method }) => method === 'eth_call')).toBe(true)
+  })
+})
+
+describe('PQ edge cases', () => {
   test('ECDSA blob network wrappers verify the signed payload independently of sidecar data', async () => {
+    const ecdsa = privateKeyToAccount(ecdsaSigner.privateKey)
     const commitment = `0xc0${'00'.repeat(47)}` as Hex
     const blob = `0x${'00'.repeat(131072)}` as Hex
     const tx = {
@@ -423,6 +919,7 @@ describe('Dual parser (parseSeismicSignedTransaction) with ECDSA', () => {
   })
 
   test('rejects high-S (malleated) ECDSA signatures like the node does', async () => {
+    const ecdsa = privateKeyToAccount(ecdsaSigner.privateKey)
     const base = {
       chainId: 31337,
       nonce: 1,
@@ -430,17 +927,18 @@ describe('Dual parser (parseSeismicSignedTransaction) with ECDSA', () => {
       to: ecdsa.address,
       value: 123n,
     }
-    for (const tx of [
-      { ...base, type: 'legacy' as const, gasPrice: 1n },
-      {
+    const signedTxs = [
+      await ecdsa.signTransaction({ ...base, type: 'legacy', gasPrice: 1n }),
+      await ecdsa.signTransaction({
         ...base,
-        type: 'eip1559' as const,
+        type: 'eip1559',
         maxFeePerGas: 2n,
         maxPriorityFeePerGas: 1n,
-      },
-    ]) {
-      const signed = await ecdsa.signTransaction(tx)
-      const typed = tx.type !== 'legacy'
+      }),
+      vectors.ecdsaEip1559.raw,
+    ]
+    for (const signed of signedTxs) {
+      const typed = Number(sliceHex(signed, 0, 1)) < 0xc0
       const fields = fromRlp(
         typed ? sliceHex(signed, 1) : signed,
         'hex'
@@ -448,15 +946,12 @@ describe('Dual parser (parseSeismicSignedTransaction) with ECDSA', () => {
       const [parity, r, s] = fields.slice(-3)
       // (r, n - s) with the recovery bit flipped recovers the same signer.
       const highS = toHex(SECP256K1_N - BigInt(s))
+      const v = num(parity)
       const flippedParity = typed
-        ? parity === '0x'
+        ? v === 0n
           ? '0x01'
           : '0x'
-        : toHex(
-            BigInt(parity) % 2n === 0n
-              ? BigInt(parity) - 1n
-              : BigInt(parity) + 1n
-          )
+        : toHex(v % 2n === 0n ? v - 1n : v + 1n)
       const body = toRlp([...fields.slice(0, -3), flippedParity, r, highS])
       const malleated = typed ? concatHex([sliceHex(signed, 0, 1), body]) : body
       expect(malleated).not.toBe(signed)
@@ -480,7 +975,7 @@ describe('Dual parser (parseSeismicSignedTransaction) with ECDSA', () => {
       '0x',
       '0x01',
       '0x5208',
-      ecdsa.address,
+      signer.address,
       '0x',
       '0x',
       fakeSigList,
@@ -496,7 +991,7 @@ describe('Dual parser (parseSeismicSignedTransaction) with ECDSA', () => {
       maxFeePerGas: 1n,
       maxFeePerBlobGas: 1n,
       gas: 21_000n,
-      to: ecdsa.address,
+      to: signer.address,
       blobVersionedHashes: [
         '0x0100000000000000000000000000000000000000000000000000000000000001',
       ],
@@ -516,7 +1011,7 @@ describe('Dual parser (parseSeismicSignedTransaction) with ECDSA', () => {
       nonce: 0,
       maxFeePerGas: 1n,
       gas: 21_000n,
-      to: ecdsa.address,
+      to: signer.address,
       authorizationList: [],
     })
     const eip7702Fields = fromRlp(sliceHex(eip7702Unsigned, 1), 'hex') as Hex[]
@@ -527,5 +1022,108 @@ describe('Dual parser (parseSeismicSignedTransaction) with ECDSA', () => {
     expect(() => parseSeismicSignedTransaction(eip7702WithPq)).toThrow(
       'Post-quantum signature not supported'
     )
+  })
+
+  test('leading-zero encryptionNonce matches across AAD, RLP, and EIP-712', async () => {
+    const { fields, metadata } = decodePq4a(vectors.shieldedWrite.raw)
+    const account = privateKeyToPqAccount(signer.seed)
+    const client = createWalletClient({
+      account,
+      transport: custom({
+        request: async () => {
+          throw new Error('unexpected RPC')
+        },
+      }),
+    })
+
+    for (const encryptionNonce of [
+      '0x000102030405060708090a0b' as Hex,
+      '0x000000000000000000000000' as Hex,
+    ]) {
+      const tx = {
+        type: 'seismic' as const,
+        ...metadata.legacyFields,
+        ...metadata.seismicElements,
+        encryptionNonce,
+        messageVersion: 2,
+        gasPrice: num(fields[2]),
+        gas: num(fields[3]),
+        data: fields[13],
+      }
+      const unsigned = serializeSeismicTransaction(tx)
+      const { signature } = await signSeismicTxTypedData(client, tx)
+      const raw = appendPqSignature(
+        unsigned,
+        signature.pqPublicKey,
+        signature.pqSignature
+      )
+      const parsed = parsePqSignedTransaction(raw)
+      expect(parsed.valid).toBe(true)
+      expect(parsed.from).toBe(account.address)
+
+      const meta: TxSeismicMetadata = {
+        ...metadata,
+        seismicElements: {
+          ...metadata.seismicElements,
+          encryptionNonce,
+        },
+      }
+      const aad = encodeSeismicMetadataAsAAD(meta)
+      const aes = new AesGcmCrypto(
+        deriveAesKey(
+          vectors.shieldedWrite.sharedSecret.slice(2),
+          AesKeyDomain.TxRequest
+        )
+      )
+      const ct = await aes.encrypt('0x1234', encryptionNonce, aad)
+      expect(await aes.decrypt(ct, encryptionNonce, aad)).toBe('0x1234')
+    }
+  })
+
+  test('CREATE transaction (to: null) serializes and verifies under raw and EIP-712 signing', async () => {
+    const { fields, metadata } = decodePq4a(vectors.shieldedWrite.raw)
+    const account = privateKeyToPqAccount(signer.seed)
+    const client = createWalletClient({
+      account,
+      transport: custom({
+        request: async () => {
+          throw new Error('unexpected RPC')
+        },
+      }),
+    })
+
+    for (const messageVersion of [0, 2]) {
+      const tx = {
+        type: 'seismic' as const,
+        chainId: metadata.legacyFields.chainId,
+        nonce: metadata.legacyFields.nonce,
+        gasPrice: num(fields[2]),
+        gas: num(fields[3]),
+        to: null,
+        value: 0n,
+        data: fields[13],
+        ...metadata.seismicElements,
+        messageVersion,
+      }
+      const unsigned = serializeSeismicTransaction(tx)
+      if (messageVersion >= 2) {
+        const { signature } = await signSeismicTxTypedData(client, tx)
+        const signed = appendPqSignature(
+          unsigned,
+          signature.pqPublicKey,
+          signature.pqSignature
+        )
+        const parsed = parsePqSignedTransaction(signed)
+        expect(parsed.valid).toBe(true)
+        expect(parsed.from).toBe(account.address)
+      } else {
+        const raw = await account.signTransaction(tx, {
+          serializer: serializeSeismicTransaction,
+        })
+        const parsed = parsePqSignedTransaction(raw)
+        expect(parsed.valid).toBe(true)
+        expect(parsed.from).toBe(account.address)
+      }
+    }
   })
 })
