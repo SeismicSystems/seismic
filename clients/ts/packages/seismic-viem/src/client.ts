@@ -119,8 +119,8 @@ export type ShieldedPublicClient<
  *     optional `securityParams` advanced metadata overrides.
  *   - `deposit`: deposit into the deposit contract. This currently uses the transparent
  *     `writeContract` path, so it inherits the same estimateGas behavior.
- *   - `deployContract`: currently still uses viem's direct deploy path; treat its gas-estimation
- *     behavior separately from the transparent send override above.
+ *   - `deployContract`: deploys with a transparent transaction sent through the `sendTransaction`
+ *     path above, so `local` accounts also use signed `eth_estimateGas` there.
  *   - `watchSRC20Events`: watch SRC20 events for the connected wallet
  */
 export type ShieldedWalletClient<

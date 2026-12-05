@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import type { Address, Hex } from 'viem'
+import type { Account, Address, Hex } from 'viem'
 import {
   bytesToHex,
   concatHex,
@@ -12,6 +12,7 @@ import {
   hexToBytes,
   keccak256,
   numberToHex,
+  parseTransaction,
   serializeTransaction,
   sliceHex,
   toHex,
@@ -1204,65 +1205,65 @@ describe('PQ edge cases', () => {
   })
 })
 
+const SECP256K1_TEE_KEY = `02${'11'.repeat(32)}`
+const NOT_ENABLED =
+  'node is not ML-KEM-768 enabled (got 33-byte TEE key, expected 1184)'
+const TO = '0x0000000000000000000000000000000000000042' as const
+const TX_HASH = `0x${'ab'.repeat(32)}` as Hex
+const ecdsa = privateKeyToAccount(ecdsaSigner.privateKey)
+
+const mockNode = (teeKey: string | Error, account: Account = ecdsa) => {
+  const calls: { method: string; params?: readonly unknown[] }[] = []
+  const transport = custom(
+    {
+      request: async ({ method, params }) => {
+        calls.push({ method, params })
+        switch (method) {
+          case 'seismic_getTeePublicKey':
+            if (teeKey instanceof Error) throw teeKey
+            return teeKey
+          case 'eth_chainId':
+            return numberToHex(sanvil.id)
+          case 'eth_getTransactionCount':
+            return '0x0'
+          case 'eth_gasPrice':
+            return '0x1'
+          case 'eth_getBlockByNumber':
+            return {
+              number: '0x1',
+              hash: `0x${'11'.repeat(32)}`,
+              gasLimit: '0x1000000',
+              gasUsed: '0x0',
+              transactions: [],
+              timestamp: '0x1',
+              baseFeePerGas: null,
+            }
+          case 'eth_estimateGas':
+            return '0x5208'
+          case 'eth_call':
+            return '0x2a'
+          case 'eth_sendRawTransaction':
+            return TX_HASH
+          default:
+            throw new Error(`Unexpected RPC ${method}`)
+        }
+      },
+    },
+    { retryCount: 0 }
+  )
+  const create = () =>
+    createShieldedWalletClient({
+      account,
+      chain: sanvil,
+      cacheTime: 0,
+      transport,
+    })
+  return { calls, create }
+}
+
 // A pre-PQ node serves a 33-byte compressed secp256k1 TEE key. The client can
 // then not encrypt (and never falls back to ECDH), but nothing else is lost.
 describe('client of a node without an ML-KEM-768 key', () => {
-  const SECP256K1_TEE_KEY = `02${'11'.repeat(32)}`
-  const NOT_ENABLED =
-    'node is not ML-KEM-768 enabled (got 33-byte TEE key, expected 1184)'
-  const TO = '0x0000000000000000000000000000000000000042' as const
-  const TX_HASH = `0x${'ab'.repeat(32)}` as Hex
-  const ecdsa = privateKeyToAccount(ecdsaSigner.privateKey)
-
-  const mockNode = (teeKey: string | Error) => {
-    const calls: { method: string; params?: readonly unknown[] }[] = []
-    const transport = custom(
-      {
-        request: async ({ method, params }) => {
-          calls.push({ method, params })
-          switch (method) {
-            case 'seismic_getTeePublicKey':
-              if (teeKey instanceof Error) throw teeKey
-              return teeKey
-            case 'eth_chainId':
-              return numberToHex(sanvil.id)
-            case 'eth_getTransactionCount':
-              return '0x0'
-            case 'eth_gasPrice':
-              return '0x1'
-            case 'eth_getBlockByNumber':
-              return {
-                number: '0x1',
-                hash: `0x${'11'.repeat(32)}`,
-                gasLimit: '0x1000000',
-                gasUsed: '0x0',
-                transactions: [],
-                timestamp: '0x1',
-                baseFeePerGas: null,
-              }
-            case 'eth_estimateGas':
-              return '0x5208'
-            case 'eth_call':
-              return '0x2a'
-            case 'eth_sendRawTransaction':
-              return TX_HASH
-            default:
-              throw new Error(`Unexpected RPC ${method}`)
-          }
-        },
-      },
-      { retryCount: 0 }
-    )
-    const create = () =>
-      createShieldedWalletClient({
-        account: ecdsa,
-        chain: sanvil,
-        cacheTime: 0,
-        transport,
-      })
-    return { calls, create }
-  }
-
   test('the client is created and reports encryption as unavailable', async () => {
     const { calls, create } = mockNode(SECP256K1_TEE_KEY)
     const client = await create()
@@ -1361,5 +1362,116 @@ describe('client of a node without an ML-KEM-768 key', () => {
     expect(estimates[0].params![0]).toMatchObject({
       data: { message: { encapsulatedKey: client.getEncapsulatedKey() } },
     })
+  })
+})
+
+// The wallet client's own transparent writes must reach the node through its
+// `sendTransaction` override, which estimates gas with the signer known. An
+// unsigned estimate (what viem's actions do by themselves) leaves out the
+// signature gas of an ML-DSA-65 account, and the pool rejects the transaction.
+describe('wallet-client transparent writes are estimated with their signer', () => {
+  const abi = [
+    {
+      type: 'function',
+      name: 'setNumber',
+      stateMutability: 'nonpayable',
+      inputs: [{ name: 'newNumber', type: 'uint256' }],
+      outputs: [],
+    },
+  ] as const
+  const pq = privateKeyToPqAccount(signer.seed)
+  // The mocked chain has no base fee: name the fees to get an EIP-1559
+  // transaction, as on a Seismic chain.
+  const fees = { maxFeePerGas: 2n, maxPriorityFeePerGas: 1n }
+  type Client = Awaited<ReturnType<ReturnType<typeof mockNode>['create']>>
+
+  const writes = {
+    deployContract: {
+      create: true,
+      send: (client: Client) =>
+        client.deployContract({
+          abi,
+          bytecode: '0x600a600c600039600a6000f3',
+          ...fees,
+        }),
+    },
+    writeContract: {
+      create: false,
+      send: (client: Client) =>
+        client.writeContract({
+          address: TO,
+          abi,
+          functionName: 'setNumber',
+          args: [7n],
+          ...fees,
+        }),
+    },
+    twriteContract: {
+      create: false,
+      send: (client: Client) =>
+        client.twriteContract({
+          address: TO,
+          abi,
+          functionName: 'setNumber',
+          args: [7n],
+          ...fees,
+        }),
+    },
+  }
+
+  for (const [action, { create, send }] of Object.entries(writes)) {
+    test(`${action} from an ML-DSA-65 account`, async () => {
+      const { calls, create: createClient } = mockNode(tee.encapsulationKey, pq)
+      const client = await createClient()
+      expect(await send(client)).toBe(TX_HASH)
+
+      // One estimate, of a signed Seismic twin: never an unsigned request.
+      const estimates = calls.filter(
+        ({ method }) => method === 'eth_estimateGas'
+      )
+      expect(estimates).toHaveLength(1)
+      expect(estimates[0].params![0]).toMatchObject({
+        data: {
+          primaryType: 'TxSeismic',
+          message: {
+            encapsulatedKey: client.getEncapsulatedKey(),
+            signedRead: true,
+          },
+        },
+        signature: { signatureScheme: 'ml-dsa-65', pqPublicKey: pq.publicKey },
+      })
+
+      // The transaction is a standard one whose gas limit pays for the
+      // ML-DSA-65 key and signature. The mocked estimate (21,000) does not.
+      const sent = calls.filter(
+        ({ method }) => method === 'eth_sendRawTransaction'
+      )
+      expect(sent).toHaveLength(1)
+      const parsed = parsePqSignedTransaction(sent[0].params![0] as Hex)
+      expect(parsed.valid).toBe(true)
+      expect(parsed.from).toBe(pq.address)
+      const tx = parseTransaction(parsed.unsigned)
+      expect(tx.type).toBe('eip1559')
+      expect(tx.to ?? null).toBe(create ? null : TO)
+      expect(tx.gas).toBe(
+        seismicPoolGasMinimum(tx.data ?? '0x', create, 0, TX_SIGNATURE_GAS)
+      )
+    })
+  }
+
+  test('an ECDSA account takes the same path, without signature gas', async () => {
+    const { calls, create: createClient } = mockNode(tee.encapsulationKey)
+    const client = await createClient()
+    for (const { send } of Object.values(writes)) await send(client)
+    const estimates = calls.filter(({ method }) => method === 'eth_estimateGas')
+    expect(estimates).toHaveLength(3)
+    for (const { params } of estimates) {
+      expect(params![0]).toMatchObject({
+        data: { message: { encapsulatedKey: client.getEncapsulatedKey() } },
+      })
+    }
+    expect(
+      calls.filter(({ method }) => method === 'eth_sendRawTransaction')
+    ).toHaveLength(3)
   })
 })
