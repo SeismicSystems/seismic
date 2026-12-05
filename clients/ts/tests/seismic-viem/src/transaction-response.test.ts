@@ -40,7 +40,6 @@ const fixture = JSON.parse(
       | 'transactionIndex'
       | 'hash'
       | 'from'
-      | 'encapsulatedKey'
       | 'signatureScheme'
       | 'publicKey'
       | 'signature'
@@ -48,7 +47,7 @@ const fixture = JSON.parse(
       | 's'
       | 'v'
       | 'yParity'
-    > & { encryptionPubkey: string }
+    >
     txHash: Hex
     signature: { r: Hex; s: Hex; yParity: Hex }
   }[]
@@ -62,10 +61,8 @@ const samplePqSignature = `0x${'22'.repeat(TX_SIGNATURE_LENGTH)}` as Hex
 function rawPqCompatTransaction(
   vector: (typeof fixture.vectors)[number]
 ): RpcSeismicTransaction {
-  const { encryptionPubkey, ...tx } = vector.tx
   return {
-    ...tx,
-    encapsulatedKey: `0x${encryptionPubkey}`,
+    ...vector.tx,
     r: '0x0',
     s: '0x0',
     v: '0x0',
@@ -96,10 +93,8 @@ function rawPqFullTransaction(
 function rawEcdsaTransaction(
   vector: (typeof fixture.vectors)[number]
 ): RpcSeismicTransaction {
-  const { encryptionPubkey, ...tx } = vector.tx
   return {
-    ...tx,
-    encapsulatedKey: `0x${encryptionPubkey}`,
+    ...vector.tx,
     r: vector.signature.r,
     s: vector.signature.s,
     yParity: vector.signature.yParity,
