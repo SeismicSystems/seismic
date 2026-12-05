@@ -4,16 +4,18 @@ export type { CreateSeismicDevnetParams } from '@sviem/chain.ts'
 export type {
   GetBlockWithPqSignaturesParameters,
   GetTransactionWithPqSignatureParameters,
+} from '@sviem/actions/pqLookups.ts'
+export {
+  getBlockWithPqSignatures,
+  getTransactionWithPqSignature,
+} from '@sviem/actions/pqLookups.ts'
+export type {
   PqSignatureFields,
   RpcSeismicTransaction,
   RpcSeismicTransactionResponse,
   SeismicBlock,
   SeismicTransaction,
   SeismicTransactionResponse,
-} from '@sviem/tx/response.ts'
-export {
-  getBlockWithPqSignatures,
-  getTransactionWithPqSignature,
 } from '@sviem/tx/response.ts'
 export type {
   SeismicBlockParams,
