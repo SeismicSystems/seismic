@@ -373,6 +373,28 @@ function recoverEcdsaSigner(
   }
 }
 
+/** Return the signed payload of the EIP-4844 pooled-network encoding. */
+function blobTransactionFields(wrapper: RlpItem[]): readonly RlpItem[] {
+  const [payload, blobs, commitments, proofs] = wrapper
+  if (
+    !Array.isArray(payload) ||
+    payload.length !== 14 ||
+    !Array.isArray(payload[10]) ||
+    !payload[10].length ||
+    !Array.isArray(blobs) ||
+    !Array.isArray(commitments) ||
+    !Array.isArray(proofs) ||
+    [blobs, commitments, proofs].some(
+      (items) => items.length !== payload[10].length
+    )
+  )
+    throw new Error('Invalid EIP-4844 network wrapper')
+  for (const blob of blobs) bytes(blob, 131072)
+  for (const commitment of commitments) bytes(commitment, 48)
+  for (const proof of proofs) bytes(proof, 48)
+  return payload
+}
+
 /**
  * Splits and verifies any Seismic-compatible signed transaction:
  * - If the trailing RLP element is a list `[schemeId, publicKey, signature]`,
@@ -445,7 +467,11 @@ export const parseSeismicSignedTransaction = (
     throw new Error('Expected a canonical RLP transaction list')
   }
 
-  const { type, fields } = splitTyped(raw, ECDSA_TYPED_TX_TYPES)
+  const { type, fields: envelope } = splitTyped(raw, ECDSA_TYPED_TX_TYPES)
+  const fields =
+    type === '0x03' && envelope.length === 4
+      ? blobTransactionFields(envelope)
+      : envelope
   if (fields.length > 0 && Array.isArray(fields[fields.length - 1])) {
     if (!PQ_TX_TYPES.includes(type)) {
       throw new Error(
