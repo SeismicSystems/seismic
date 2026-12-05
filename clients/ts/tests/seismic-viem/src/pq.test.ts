@@ -15,6 +15,7 @@ import {
   parseTransaction,
   recoverAddress,
   serializeTransaction,
+  sha256,
   sliceHex,
   toHex,
   toRlp,
@@ -879,6 +880,49 @@ describe('PQ edge cases', () => {
     expect(() => appendPqSignature(truncated, pk, sig)).toThrow(
       'Invalid transaction field count'
     )
+  })
+
+  test('ECDSA blob network wrappers verify the signed payload independently of sidecar data', async () => {
+    const commitment = `0xc0${'00'.repeat(47)}` as Hex
+    const blob = `0x${'00'.repeat(131072)}` as Hex
+    const tx = {
+      type: 'eip4844' as const,
+      chainId: 5124,
+      nonce: 0,
+      to: ecdsa.address,
+      gas: 21000n,
+      maxPriorityFeePerGas: 1n,
+      maxFeePerGas: 2n,
+      maxFeePerBlobGas: 1n,
+      blobVersionedHashes: [`0x01${sha256(commitment).slice(4)}` as Hex],
+    }
+    const signed = await ecdsa.signTransaction(tx)
+    const wrapped = await ecdsa.signTransaction({
+      ...tx,
+      sidecars: [{ blob, commitment, proof: commitment }],
+    })
+    const expected = parseSeismicSignedTransaction(signed)
+    expect(expected.from).toBe(ecdsa.address)
+    expect(parseSeismicSignedTransaction(wrapped)).toEqual(expected)
+    const [payload, blobs, commitments, proofs] = fromRlp(
+      sliceHex(wrapped, 1),
+      'hex'
+    ) as Hex[][]
+    expect(keccak256(concatHex(['0x03', toRlp(payload)]))).toBe(
+      keccak256(signed)
+    )
+    // The parser authenticates the transaction signature; KZG proofs are
+    // verified separately by nodes when they ingest the sidecar.
+    const changed = concatHex([
+      '0x03',
+      toRlp([payload, blobs, commitments, [`0x${'11'.repeat(48)}` as Hex]]),
+    ])
+    expect(parseSeismicSignedTransaction(changed)).toEqual(expected)
+    expect(() =>
+      parseSeismicSignedTransaction(
+        concatHex(['0x03', toRlp([payload, [], commitments, proofs])])
+      )
+    ).toThrow('network wrapper')
   })
 
   test('rejects high-S (malleated) ECDSA signatures like the node does', async () => {
