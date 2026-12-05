@@ -121,6 +121,17 @@ describe('standalone/viem fresh-chain serialization parity', () => {
     })
   }
 
+  test('authorization tuple signatures preserve v parity in both SDKs', () => {
+    const tx = transaction()
+    const { yParity, ...auth } = tx.authorizationList![0]
+    expect(yParity).toBe(1)
+    const byV = { ...tx, authorizationList: [{ ...auth, v: 28n }] }
+    expect(serializeSeismicTx(byV)).toBe(serializeSeismicTx(tx))
+    expect(serializeSeismicTransaction({ ...byV, type: 'seismic' })).toBe(
+      serializeSeismicTx(tx)
+    )
+  })
+
   test('explicit yParity takes precedence over v', () => {
     const tx = transaction()
     const { r, s } = signature

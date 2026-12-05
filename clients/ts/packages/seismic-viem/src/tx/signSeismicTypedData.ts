@@ -169,18 +169,24 @@ export const signSeismicTxTypedData = async <
   TAccount extends Account,
   typedData extends TypedData | Record<string, unknown>,
   primaryType extends keyof typedData | 'EIP712Domain',
+  TSigner extends Account = TAccount,
 >(
   client: Client<TTransport, TChain, TAccount>,
-  tx: TransactionSerializableSeismic
+  tx: TransactionSerializableSeismic,
+  signingAccount?: TSigner
 ): Promise<{
   typedData: SignTypedDataParameters<typedData, primaryType, TAccount>
-  signature: SignatureForAccount<TAccount>
+  signature: SignatureForAccount<TSigner>
 }> => {
-  const pqAccount = isPqAccount(client.account)
+  const account = signingAccount ?? client.account
+  const pqAccount = isPqAccount(account)
   const typedData = seismicTxTypedData(tx, {
     allowAuthorizationList: !pqAccount,
   })
-  const encodedSignature = await signTypedData(client, typedData)
+  const encodedSignature = await signTypedData(client, {
+    ...typedData,
+    account,
+  })
 
   if (pqAccount || encodedSignature.length === PQ_COMBINED_HEX_LENGTH) {
     if (tx.authorizationList?.length) {
@@ -195,7 +201,7 @@ export const signSeismicTxTypedData = async <
     return {
       // @ts-ignore
       typedData,
-      signature: pqSig as SignatureForAccount<TAccount>,
+      signature: pqSig as SignatureForAccount<TSigner>,
     }
   }
 
@@ -208,6 +214,6 @@ export const signSeismicTxTypedData = async <
   return {
     // @ts-ignore
     typedData,
-    signature: ecdsaSig as SignatureForAccount<TAccount>,
+    signature: ecdsaSig as SignatureForAccount<TSigner>,
   }
 }
