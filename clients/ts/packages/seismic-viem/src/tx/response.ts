@@ -26,7 +26,8 @@ import { normalizeGasPayment } from '@sviem/tx/gasPayment.ts'
 
 /** Optional post-quantum signature fields present when `includePqSignatures: true` is requested. */
 export type PqSignatureFields = {
-  signatureScheme?: 'ml-dsa-65'
+  /** `'ml-dsa-65'` today; schemes this SDK does not know are passed through. */
+  signatureScheme?: 'ml-dsa-65' | (string & {})
   publicKey?: Hex
   signature?: Hex
 }
@@ -80,12 +81,6 @@ export type SeismicBlock = Omit<Block, 'transactions'> & {
 }
 
 const extractPqFields = (transaction: PqSignatureFields): PqSignatureFields => {
-  if (
-    transaction.signatureScheme !== undefined &&
-    transaction.signatureScheme !== 'ml-dsa-65'
-  ) {
-    throw new Error('Unsupported post-quantum signature scheme')
-  }
   const fields: PqSignatureFields = {}
   if (transaction.signatureScheme !== undefined) {
     fields.signatureScheme = transaction.signatureScheme
