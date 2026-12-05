@@ -5476,7 +5476,7 @@ dependencies = [
 [[package]]
 name = "seismic-attestation"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=9206f16477d7f68abfc1854dc12691e7b9044d17#9206f16477d7f68abfc1854dc12691e7b9044d17"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=cdbf794e7c1a02aa452aec139f25d40b4ad127fa#cdbf794e7c1a02aa452aec139f25d40b4ad127fa"
 dependencies = [
  "attestation",
  "hex",
@@ -5491,7 +5491,7 @@ dependencies = [
 [[package]]
 name = "seismic-attestation-rpc"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=9206f16477d7f68abfc1854dc12691e7b9044d17#9206f16477d7f68abfc1854dc12691e7b9044d17"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=cdbf794e7c1a02aa452aec139f25d40b4ad127fa#cdbf794e7c1a02aa452aec139f25d40b4ad127fa"
 dependencies = [
  "jsonrpsee",
  "secp256k1 0.30.0",
@@ -5502,7 +5502,7 @@ dependencies = [
 [[package]]
 name = "seismic-crypto"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=9206f16477d7f68abfc1854dc12691e7b9044d17#9206f16477d7f68abfc1854dc12691e7b9044d17"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=cdbf794e7c1a02aa452aec139f25d40b4ad127fa#cdbf794e7c1a02aa452aec139f25d40b4ad127fa"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -5520,7 +5520,7 @@ dependencies = [
 [[package]]
 name = "seismic-manifest"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=9206f16477d7f68abfc1854dc12691e7b9044d17#9206f16477d7f68abfc1854dc12691e7b9044d17"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=cdbf794e7c1a02aa452aec139f25d40b4ad127fa#cdbf794e7c1a02aa452aec139f25d40b4ad127fa"
 dependencies = [
  "hex",
  "seismic-network-manifest",
@@ -5530,7 +5530,7 @@ dependencies = [
 [[package]]
 name = "seismic-measurement-admission"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=9206f16477d7f68abfc1854dc12691e7b9044d17#9206f16477d7f68abfc1854dc12691e7b9044d17"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=cdbf794e7c1a02aa452aec139f25d40b4ad127fa#cdbf794e7c1a02aa452aec139f25d40b4ad127fa"
 dependencies = [
  "alloy-contract",
  "alloy-primitives",
@@ -5545,7 +5545,7 @@ dependencies = [
 [[package]]
 name = "seismic-measurement-registry-client"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=9206f16477d7f68abfc1854dc12691e7b9044d17#9206f16477d7f68abfc1854dc12691e7b9044d17"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=cdbf794e7c1a02aa452aec139f25d40b4ad127fa#cdbf794e7c1a02aa452aec139f25d40b4ad127fa"
 dependencies = [
  "alloy-contract",
  "alloy-primitives",
@@ -5555,7 +5555,7 @@ dependencies = [
 [[package]]
 name = "seismic-network-manifest"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=9206f16477d7f68abfc1854dc12691e7b9044d17#9206f16477d7f68abfc1854dc12691e7b9044d17"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=cdbf794e7c1a02aa452aec139f25d40b4ad127fa#cdbf794e7c1a02aa452aec139f25d40b4ad127fa"
 dependencies = [
  "hex",
  "serde",
@@ -5674,6 +5674,7 @@ dependencies = [
  "rand 0.9.5",
  "reqwest 0.12.28",
  "rustls",
+ "seismic-crypto",
  "seismic-measurement-admission",
  "seismic-tee-common",
  "seismic-tee-context",
@@ -5691,7 +5692,7 @@ dependencies = [
 [[package]]
 name = "seismic-verify-quote"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=9206f16477d7f68abfc1854dc12691e7b9044d17#9206f16477d7f68abfc1854dc12691e7b9044d17"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=cdbf794e7c1a02aa452aec139f25d40b4ad127fa#cdbf794e7c1a02aa452aec139f25d40b4ad127fa"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6298,7 +6299,7 @@ dependencies = [
 [[package]]
 name = "tdx-init-config"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=9206f16477d7f68abfc1854dc12691e7b9044d17#9206f16477d7f68abfc1854dc12691e7b9044d17"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=cdbf794e7c1a02aa452aec139f25d40b4ad127fa#cdbf794e7c1a02aa452aec139f25d40b4ad127fa"
 dependencies = [
  "base64 0.22.1",
  "seismic-network-manifest",
@@ -7523,103 +7524,3 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
-
-[[patch.unused]]
-name = "alloy-evm"
-version = "0.20.1"
-
-[[patch.unused]]
-name = "alloy-op-evm"
-version = "0.20.1"
-
-[[patch.unused]]
-name = "alloy-seismic-evm"
-version = "0.20.1"
-
-[[patch.unused]]
-name = "op-revm"
-version = "10.0.0"
-
-[[patch.unused]]
-name = "revm"
-version = "29.0.0"
-
-[[patch.unused]]
-name = "revm-bytecode"
-version = "6.2.2"
-
-[[patch.unused]]
-name = "revm-context"
-version = "9.0.2"
-
-[[patch.unused]]
-name = "revm-context-interface"
-version = "10.1.0"
-
-[[patch.unused]]
-name = "revm-database"
-version = "7.0.5"
-
-[[patch.unused]]
-name = "revm-database-interface"
-version = "7.0.5"
-
-[[patch.unused]]
-name = "revm-handler"
-version = "10.0.0"
-
-[[patch.unused]]
-name = "revm-inspector"
-version = "10.0.0"
-
-[[patch.unused]]
-name = "revm-interpreter"
-version = "25.0.2"
-
-[[patch.unused]]
-name = "revm-precompile"
-version = "27.0.0"
-
-[[patch.unused]]
-name = "revm-primitives"
-version = "20.2.1"
-
-[[patch.unused]]
-name = "revm-state"
-version = "7.0.5"
-
-[[patch.unused]]
-name = "seismic-alloy-consensus"
-version = "0.0.1"
-
-[[patch.unused]]
-name = "seismic-alloy-genesis"
-version = "0.0.1"
-
-[[patch.unused]]
-name = "seismic-alloy-network"
-version = "0.0.1"
-
-[[patch.unused]]
-name = "seismic-alloy-provider"
-version = "0.0.1"
-
-[[patch.unused]]
-name = "seismic-alloy-rpc-types"
-version = "0.0.1"
-
-[[patch.unused]]
-name = "seismic-crypto"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "seismic-custodian-ipc"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "seismic-prelude"
-version = "0.0.1"
-
-[[patch.unused]]
-name = "seismic-revm"
-version = "1.0.0"
