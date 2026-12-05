@@ -7,6 +7,10 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { ENCRYPTION_PK } from '@sviem-tests/constants.ts'
 import { privateKeyToPqAccount } from '@sviem/accounts/pqAccount.ts'
 import {
+  getBlockWithPqSignatures,
+  getTransactionWithPqSignature,
+} from '@sviem/actions/pqLookups.ts'
+import {
   createSeismicDevnet,
   localSeismicDevnet,
   sanvil,
@@ -17,11 +21,7 @@ import {
 } from '@sviem/client.ts'
 import { TX_PUBLIC_KEY_LENGTH, TX_SIGNATURE_LENGTH } from '@sviem/crypto/pq.ts'
 import type { GasPayment } from '@sviem/tx/gasPayment.ts'
-import {
-  type RpcSeismicTransaction,
-  getBlockWithPqSignatures,
-  getTransactionWithPqSignature,
-} from '@sviem/tx/response.ts'
+import type { RpcSeismicTransaction } from '@sviem/tx/response.ts'
 import { seismicChainFormatters } from '@sviem/tx/seismicRpc.ts'
 
 const fixture = JSON.parse(
