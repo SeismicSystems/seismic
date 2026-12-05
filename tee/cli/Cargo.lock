@@ -5674,6 +5674,7 @@ dependencies = [
  "rand 0.9.5",
  "reqwest 0.12.28",
  "rustls",
+ "seismic-crypto",
  "seismic-measurement-admission",
  "seismic-tee-common",
  "seismic-tee-context",
