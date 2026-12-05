@@ -104,6 +104,8 @@ const vectors = JSON.parse(
 }
 const { signer, ecdsaSigner, tee } = vectors
 
+const SECP256K1_N =
+  0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
 const ANVIL_ECDSA_MNEMONIC =
   'test test test test test test test test test test test junk'
 
@@ -763,6 +765,75 @@ describe('PQ edge cases', () => {
     expect(() => parseSeismicSignedTransaction(wrongSchemeRaw)).toThrow(
       'Unsupported post-quantum signature scheme'
     )
+  })
+
+  test('appendPqSignature rejects a wrong unsigned field count', () => {
+    const pk = signer.publicKey
+    const sig = bytesToHex(new Uint8Array(TX_SIGNATURE_LENGTH))
+    const unsigned = serializeTransaction({
+      type: 'eip1559',
+      chainId: 31337,
+      nonce: 0,
+      maxFeePerGas: 1n,
+      gas: 105_176n,
+      to: signer.address,
+    })
+    const signed = appendPqSignature(unsigned, pk, sig)
+    // An already signed transaction must not receive a second signature list.
+    expect(() => appendPqSignature(signed, pk, sig)).toThrow(
+      'Invalid transaction field count'
+    )
+    const fields = fromRlp(sliceHex(unsigned, 1), 'hex') as Hex[]
+    const truncated = concatHex(['0x02', toRlp(fields.slice(0, -1))])
+    expect(() => appendPqSignature(truncated, pk, sig)).toThrow(
+      'Invalid transaction field count'
+    )
+  })
+
+  test('rejects high-S (malleated) ECDSA signatures like the node does', async () => {
+    const ecdsa = privateKeyToAccount(ecdsaSigner.privateKey)
+    const base = {
+      chainId: 31337,
+      nonce: 1,
+      gas: 21_000n,
+      to: ecdsa.address,
+      value: 123n,
+    }
+    const signedTxs = [
+      await ecdsa.signTransaction({ ...base, type: 'legacy', gasPrice: 1n }),
+      await ecdsa.signTransaction({
+        ...base,
+        type: 'eip1559',
+        maxFeePerGas: 2n,
+        maxPriorityFeePerGas: 1n,
+      }),
+      vectors.ecdsaEip1559.raw,
+    ]
+    for (const signed of signedTxs) {
+      const typed = Number(sliceHex(signed, 0, 1)) < 0xc0
+      const fields = fromRlp(
+        typed ? sliceHex(signed, 1) : signed,
+        'hex'
+      ) as Hex[]
+      const [parity, r, s] = fields.slice(-3)
+      // (r, n - s) with the recovery bit flipped recovers the same signer.
+      const highS = toHex(SECP256K1_N - BigInt(s))
+      const v = num(parity)
+      const flippedParity = typed
+        ? v === 0n
+          ? '0x01'
+          : '0x'
+        : toHex(v % 2n === 0n ? v - 1n : v + 1n)
+      const body = toRlp([...fields.slice(0, -3), flippedParity, r, highS])
+      const malleated = typed ? concatHex([sliceHex(signed, 0, 1), body]) : body
+      expect(malleated).not.toBe(signed)
+
+      expect(parseSeismicSignedTransaction(signed).from).toBe(ecdsa.address)
+      const parsed = parseSeismicSignedTransaction(malleated)
+      expect(parsed.signatureScheme).toBe('ecdsa')
+      expect(parsed.valid).toBe(false)
+      expect(parsed.from).toBeUndefined()
+    }
   })
 
   test('rejects PQ list tail on Legacy, EIP-4844, and EIP-7702', () => {
