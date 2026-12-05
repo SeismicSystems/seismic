@@ -1,9 +1,7 @@
 /**
- * Post-quantum schemes of the Seismic chain. This is the only module that
- * names a concrete scheme or knows a key, signature or ciphertext length;
- * everything else uses `txSignatureScheme` / `txKem` and opaque bytes. It
- * mirrors the node's `seismic_crypto::pq` (`TxSignatureScheme`, `TxKem`), so
- * swapping a scheme is a change to this file only.
+ * Cryptographic primitives and their widths for Seismic's ML-DSA-65 and
+ * ML-KEM-768 implementations. The transaction scheme ID, RPC and wallet
+ * discriminators, gas schedule and 0x6B ABI also identify ML-DSA-65.
  */
 import { type Address, getAddress, keccak256 } from 'viem'
 
