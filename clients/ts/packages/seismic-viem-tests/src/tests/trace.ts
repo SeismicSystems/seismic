@@ -70,8 +70,10 @@ export const testLegacyTxTrace = async ({
   const publicClient = httpPublicClient({ chain, url })
   const walletClient = await httpWalletClient({ chain, url, account })
 
+  // Pending: an earlier test may have left a transaction waiting to be mined.
   const nonce = await publicClient.getTransactionCount({
     address: account.address,
+    blockTag: 'pending',
   })
 
   const data = '0x1234567890abcdef'
