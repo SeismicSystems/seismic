@@ -19,8 +19,10 @@ import {
 } from '@sviem-tests/constants.ts'
 import { TX_SIGNATURE_GAS, seismicPoolGasMinimum } from '@sviem/tx/gas.ts'
 import { sendShieldedTransaction } from '@sviem/tx/sendShielded.ts'
+import { sendTransparentTransaction } from '@sviem/tx/sendTransparent.ts'
 
 type ShieldedSendClient = Parameters<typeof sendShieldedTransaction>[0]
+type TransparentSendClient = Parameters<typeof sendTransparentTransaction>[0]
 
 const abi = [
   {
@@ -166,8 +168,15 @@ for (const gasPayment of choices) {
       const submitted = sends[0].params?.[0] as {
         data: { message: { input: Hex; gasLimit: bigint } }
       }
+      // The mocked estimate (21,000) is below what the pool requires of a
+      // post-quantum write, so the limit is that minimum.
       expect(submitted.data.message.gasLimit).toBe(
-        seismicPoolGasMinimum(submitted.data.message.input)
+        seismicPoolGasMinimum(
+          submitted.data.message.input,
+          false,
+          0,
+          TX_SIGNATURE_GAS
+        )
       )
     })
   }
@@ -302,6 +311,136 @@ test('transparent estimates retain the signed access list without charging for i
   })
 })
 
+// The twin is metered on its ciphertext, the transparent transaction on its
+// calldata. [label, estimate, calldata, twin ciphertext, expected]
+const transparentCases: [string, bigint, Hex, Hex, bigint][] = [
+  // Calldata costlier than the twin's ciphertext: 1,136 more intrinsic gas
+  // (100 * 16 - 116 * 4) does not reach the calldata's floor (21,000 + 4,000).
+  [
+    'pool minimum of the calldata',
+    22_160n,
+    `0x${'ff'.repeat(100)}`,
+    `0x${'00'.repeat(116)}`,
+    25_000n,
+  ],
+  [
+    'intrinsic difference added',
+    100_000n,
+    `0x${'ff'.repeat(100)}`,
+    `0x${'00'.repeat(116)}`,
+    101_136n,
+  ],
+  // The usual case, zero-heavy calldata under a ciphertext with few zero
+  // bytes: the estimate already covers it and is kept.
+  [
+    'estimate kept',
+    25_640n,
+    `0x${'00'.repeat(100)}`,
+    `0x${'ff'.repeat(116)}`,
+    25_640n,
+  ],
+]
+for (const scheme of ['ml-dsa-65', 'ecdsa'] as const) {
+  for (const [label, estimate, data, twin, expected] of transparentCases) {
+    test(`${scheme} transparent write gas ${expected} (${label}), estimate=${estimate}`, async () => {
+      const signatureGas = scheme === 'ml-dsa-65' ? TX_SIGNATURE_GAS : 0n
+      const { client, calls } = await setup(
+        estimate + signatureGas,
+        scheme === 'ml-dsa-65'
+          ? privateKeyToPqAccount(TEST_ACCOUNT_PRIVATE_KEY)
+          : privateKeyToAccount(TEST_ECDSA_ACCOUNT_PRIVATE_KEY)
+      )
+      const encrypt = spyOn(client, 'encrypt').mockImplementation(
+        async () => twin
+      )
+      try {
+        const request = {
+          type: 'eip2930' as const,
+          to: address,
+          nonce: 0,
+          gasPrice: 1n,
+          data,
+        }
+        await sendTransparentTransaction(
+          client as unknown as TransparentSendClient,
+          { ...request, chain: undefined }
+        )
+        const estimates = calls.filter(
+          ({ method }) => method === 'eth_estimateGas'
+        )
+        expect(estimates).toHaveLength(1)
+        expect(estimates[0].params?.[0]).toMatchObject({
+          data: { message: { input: twin, signedRead: true } },
+        })
+        const send = calls.find(
+          ({ method }) => method === 'eth_sendRawTransaction'
+        )
+        expect(
+          parseSeismicSignedTransaction(send!.params?.[0] as Hex)
+        ).toMatchObject({
+          signatureScheme: scheme,
+          unsigned: serializeTransaction({
+            ...request,
+            accessList: [],
+            chainId: sanvil.id,
+            gas: expected + signatureGas,
+          }),
+          valid: true,
+        })
+      } finally {
+        encrypt.mockRestore()
+      }
+    })
+  }
+}
+
+for (const encryptionNonce of [undefined, `0x${'07'.repeat(12)}`] as const) {
+  test(`the estimate twin never reuses the write's AES-GCM nonce (${encryptionNonce ? 'pinned' : 'random'} write nonce)`, async () => {
+    const { client, calls } = await setup()
+    const encrypt = spyOn(client, 'encrypt')
+    try {
+      await sendShieldedTransaction(
+        client as unknown as ShieldedSendClient,
+        {
+          chain: undefined,
+          to: address,
+          data: '0x1234',
+          nonce: 0,
+          gasPrice: 1n,
+        },
+        { ...pinned, encryptionNonce }
+      )
+      // Both ciphertexts are made under the client's one request key.
+      expect(encrypt).toHaveBeenCalledTimes(2)
+      const [write, twin] = encrypt.mock.calls.map(
+        ([, metadata]) => metadata.seismicElements
+      )
+      expect(write.signedRead).toBe(false)
+      expect(twin.signedRead).toBe(true)
+      expect(twin.encapsulatedKey).toBe(write.encapsulatedKey)
+      if (encryptionNonce) expect(write.encryptionNonce).toBe(encryptionNonce)
+      expect(BigInt(twin.encryptionNonce)).not.toBe(
+        BigInt(write.encryptionNonce)
+      )
+      // And what goes to the node carries those two distinct nonces.
+      const nonceOf = (method: string) =>
+        (
+          calls.find((call) => call.method === method)?.params?.[0] as {
+            data: { message: { encryptionNonce: Hex } }
+          }
+        ).data.message.encryptionNonce
+      expect(BigInt(nonceOf('eth_estimateGas'))).toBe(
+        BigInt(twin.encryptionNonce)
+      )
+      expect(BigInt(nonceOf('eth_sendRawTransaction'))).toBe(
+        BigInt(write.encryptionNonce)
+      )
+    } finally {
+      encrypt.mockRestore()
+    }
+  })
+}
+
 const minimumCases: [Hex, boolean, number, bigint][] = [
   ['0x', false, 0, 21_000n],
   [`0x${'00'.repeat(20)}`, false, 0, 21_200n],
@@ -315,40 +454,79 @@ const minimumCases: [Hex, boolean, number, bigint][] = [
 ]
 for (const [data, create, authorizations, expected] of minimumCases) {
   test(`Prague encrypted minimum ${expected}, create=${create}, auth=${authorizations}`, () => {
-    expect(seismicPoolGasMinimum(data, create, authorizations)).toBe(
-      expected + TX_SIGNATURE_GAS
-    )
+    expect(
+      seismicPoolGasMinimum(data, create, authorizations, TX_SIGNATURE_GAS)
+    ).toBe(expected + TX_SIGNATURE_GAS)
     expect(seismicPoolGasMinimum(data, create, authorizations, 0n)).toBe(
       expected
     )
   })
 }
 
-const gasCases: [bigint, bigint | undefined, Hex, Hex, bigint][] = [
-  // Actual write costs more than the estimation twin's ciphertext.
-  [21_480n, undefined, `0x${'ff'.repeat(20)}`, `0x${'00'.repeat(20)}`, 21_800n],
-  // Count final bytes exactly; do not use the twin or a length-only bound.
+// The mocked node estimate is for the twin and, like a node that meters the
+// signed ciphertext, never below the twin's own minimum (21,200 for 20 zero
+// bytes, 21,800 for 20 nonzero bytes). Signature gas is added on top for PQ.
+// [label, estimate, explicit gas, write ciphertext, twin ciphertext, expected]
+const gasCases: [string, bigint, bigint | undefined, Hex, Hex, bigint][] = [
+  // The write costs more than the twin: 240 more intrinsic gas does not reach
+  // the write's own floor, so the limit is the write's pool minimum.
   [
-    21_480n,
+    'pool minimum of the write',
+    21_200n,
+    undefined,
+    `0x${'ff'.repeat(20)}`,
+    `0x${'00'.repeat(20)}`,
+    21_800n,
+  ],
+  // The write costs less than the twin: the estimate is kept, never lowered.
+  [
+    'estimate kept, one zero byte',
+    21_800n,
     undefined,
     `0x${'ff'.repeat(19)}00`,
     `0x${'ff'.repeat(20)}`,
-    21_770n,
+    21_800n,
   ],
-  [21_480n, undefined, `0x${'00'.repeat(20)}`, `0x${'ff'.repeat(20)}`, 21_496n],
   [
+    'estimate kept, all zero bytes',
+    21_800n,
+    undefined,
+    `0x${'00'.repeat(20)}`,
+    `0x${'ff'.repeat(20)}`,
+    21_800n,
+  ],
+  // Execution dominates: only the write's extra intrinsic gas is added
+  // (20 bytes * (16 - 4)).
+  [
+    'intrinsic difference added',
     100_000n,
     undefined,
     `0x${'ff'.repeat(20)}`,
     `0x${'00'.repeat(20)}`,
-    100_256n,
+    100_240n,
+  ],
+  // Same byte composition, different bytes: nothing is added to the estimate.
+  [
+    'no double count',
+    100_000n,
+    undefined,
+    `0x${'ff'.repeat(20)}`,
+    `0x${'ee'.repeat(20)}`,
+    100_000n,
   ],
   // Preserve explicit gas, even below the minimum; never estimate it.
-  [21_480n, 21_000n, `0x${'ff'.repeat(20)}`, `0x${'00'.repeat(20)}`, 21_000n],
+  [
+    'explicit gas',
+    21_200n,
+    21_000n,
+    `0x${'ff'.repeat(20)}`,
+    `0x${'00'.repeat(20)}`,
+    21_000n,
+  ],
 ]
 for (const gasPayment of choices) {
-  for (const [estimate, gas, write, twin, expected] of gasCases) {
-    test(`PQ write gas ${expected} from final ciphertext, estimate=${estimate}, explicit=${gas}, payment=${gasPayment?.type ?? 'omitted'}`, async () => {
+  for (const [label, estimate, gas, write, twin, expected] of gasCases) {
+    test(`PQ write gas ${expected} (${label}), estimate=${estimate}, explicit=${gas}, payment=${gasPayment?.type ?? 'omitted'}`, async () => {
       const { client, calls } = await setup(estimate + TX_SIGNATURE_GAS)
       const encrypt = spyOn(client, 'encrypt').mockImplementation(
         async (_data, metadata) =>
@@ -400,8 +578,8 @@ for (const gasPayment of choices) {
 }
 
 test('PQ client with account passed as an address still reserves signature gas', async () => {
-  // 1000 zero plaintext bytes -> 1016 nonzero ciphertext bytes: the EIP-7623
-  // floor (plus signature gas) is the pool minimum, above the estimate.
+  // 1016 nonzero ciphertext bytes: the EIP-7623 floor (plus signature gas) is
+  // the pool minimum, above the mocked estimate.
   const plaintext = `0x${'00'.repeat(1000)}` as Hex
   const write = `0x${'ff'.repeat(1016)}` as Hex
   const twin = `0x${'ee'.repeat(1016)}` as Hex
@@ -438,8 +616,8 @@ test('PQ client with account passed as an address still reserves signature gas',
   }
 })
 
-for (const [estimate, gas, write, twin, expected] of gasCases) {
-  test(`ECDSA write gas ${expected} adds 0 signature gas, estimate=${estimate}, explicit=${gas}`, async () => {
+for (const [label, estimate, gas, write, twin, expected] of gasCases) {
+  test(`ECDSA write gas ${expected} (${label}) adds 0 signature gas, estimate=${estimate}, explicit=${gas}`, async () => {
     const ecdsa = privateKeyToAccount(TEST_ECDSA_ACCOUNT_PRIVATE_KEY)
     const { client, calls } = await setup(estimate, ecdsa)
     const encrypt = spyOn(client, 'encrypt').mockImplementation(

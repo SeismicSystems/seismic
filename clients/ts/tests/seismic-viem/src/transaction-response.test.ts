@@ -40,15 +40,14 @@ const fixture = JSON.parse(
       | 'transactionIndex'
       | 'hash'
       | 'from'
-      | 'encapsulatedKey'
       | 'signatureScheme'
-      | 'publicKey'
-      | 'signature'
+      | 'pqPublicKey'
+      | 'pqSignature'
       | 'r'
       | 's'
       | 'v'
       | 'yParity'
-    > & { encryptionPubkey: string }
+    >
     txHash: Hex
     signature: { r: Hex; s: Hex; yParity: Hex }
   }[]
@@ -62,10 +61,8 @@ const samplePqSignature = `0x${'22'.repeat(TX_SIGNATURE_LENGTH)}` as Hex
 function rawPqCompatTransaction(
   vector: (typeof fixture.vectors)[number]
 ): RpcSeismicTransaction {
-  const { encryptionPubkey, ...tx } = vector.tx
   return {
-    ...tx,
-    encapsulatedKey: `0x${encryptionPubkey}`,
+    ...vector.tx,
     r: '0x0',
     s: '0x0',
     v: '0x0',
@@ -87,8 +84,8 @@ function rawPqFullTransaction(
   return {
     ...rawPqCompatTransaction(vector),
     signatureScheme: 'ml-dsa-65',
-    publicKey: samplePqPublicKey,
-    signature: samplePqSignature,
+    pqPublicKey: samplePqPublicKey,
+    pqSignature: samplePqSignature,
   }
 }
 
@@ -96,10 +93,8 @@ function rawPqFullTransaction(
 function rawEcdsaTransaction(
   vector: (typeof fixture.vectors)[number]
 ): RpcSeismicTransaction {
-  const { encryptionPubkey, ...tx } = vector.tx
   return {
-    ...tx,
-    encapsulatedKey: `0x${encryptionPubkey}`,
+    ...vector.tx,
     r: vector.signature.r,
     s: vector.signature.s,
     yParity: vector.signature.yParity,
@@ -201,8 +196,8 @@ describe('existing transaction lookup and block response surfaces', () => {
             expect(tx.v).toBe(0n)
             expect(tx.yParity).toBe(0)
             expect(tx.signatureScheme).toBeUndefined()
-            expect(tx.publicKey).toBeUndefined()
-            expect(tx.signature).toBeUndefined()
+            expect(tx.pqPublicKey).toBeUndefined()
+            expect(tx.pqSignature).toBeUndefined()
             expect(
               (tx.authorizationList ?? []).map((auth) => ({
                 chainId: auth.chainId,
@@ -225,7 +220,7 @@ describe('existing transaction lookup and block response surfaces', () => {
     })
   }
 
-  test('includePqSignatures helpers fetch ML-DSA-65 signatureScheme, publicKey, and signature alongside sentinel r/s/v/yParity', async () => {
+  test('includePqSignatures helpers fetch ML-DSA-65 signatureScheme, pqPublicKey, and pqSignature alongside sentinel r/s/v/yParity', async () => {
     const compat = rawPqCompatTransaction(fixture.vectors[0])
     const full = rawPqFullTransaction(fixture.vectors[0])
     const client = createShieldedPublicClient({
@@ -240,8 +235,8 @@ describe('existing transaction lookup and block response surfaces', () => {
     expect(defaultTx.s).toBe('0x0')
     expect(defaultTx.v).toBe(0n)
     expect(defaultTx.yParity).toBe(0)
-    expect(defaultTx.publicKey).toBeUndefined()
-    expect(defaultTx.signature).toBeUndefined()
+    expect(defaultTx.pqPublicKey).toBeUndefined()
+    expect(defaultTx.pqSignature).toBeUndefined()
 
     // Opt-in helpers pass trailing `true` and decode PQ signature fields.
     for (const tx of [
@@ -263,8 +258,8 @@ describe('existing transaction lookup and block response surfaces', () => {
       expect(tx.v).toBe(0n)
       expect(tx.yParity).toBe(0)
       expect(tx.signatureScheme).toBe('ml-dsa-65')
-      expect(tx.publicKey).toBe(samplePqPublicKey)
-      expect(tx.signature).toBe(samplePqSignature)
+      expect(tx.pqPublicKey).toBe(samplePqPublicKey)
+      expect(tx.pqSignature).toBe(samplePqSignature)
     }
 
     for (const block of [
@@ -278,8 +273,8 @@ describe('existing transaction lookup and block response surfaces', () => {
         throw new Error('Missing embedded Seismic tx')
       }
       expect(embedded.signatureScheme).toBe('ml-dsa-65')
-      expect(embedded.publicKey).toBe(samplePqPublicKey)
-      expect(embedded.signature).toBe(samplePqSignature)
+      expect(embedded.pqPublicKey).toBe(samplePqPublicKey)
+      expect(embedded.pqSignature).toBe(samplePqSignature)
     }
   })
 
@@ -373,14 +368,65 @@ describe('existing transaction lookup and block response surfaces', () => {
       v: '0x0' as Hex,
       yParity: '0x0' as Hex,
       signatureScheme: 'ml-dsa-65' as const,
-      publicKey: samplePqPublicKey,
-      signature: samplePqSignature,
+      pqPublicKey: samplePqPublicKey,
+      pqSignature: samplePqSignature,
     }
     const tx = seismicChainFormatters.transaction.format(raw)
     expect(tx.type).toBe('eip1559')
     expect(tx.signatureScheme).toBe('ml-dsa-65')
-    expect(tx.publicKey).toBe(samplePqPublicKey)
-    expect(tx.signature).toBe(samplePqSignature)
+    expect(tx.pqPublicKey).toBe(samplePqPublicKey)
+    expect(tx.pqSignature).toBe(samplePqSignature)
+  })
+
+  test('pqPublicKey / pqSignature are the only PQ key names; the pre-rename publicKey / signature are not read', () => {
+    const sentinels = {
+      r: '0x0' as Hex,
+      s: '0x0' as Hex,
+      v: '0x0' as Hex,
+      yParity: '0x0' as Hex,
+    }
+    const shapes = [
+      { ...dynamic, ...sentinels, type: '0x2' as const },
+      rawPqCompatTransaction(fixture.vectors[0]),
+    ]
+    for (const base of shapes) {
+      // Current node JSON.
+      const tx = seismicChainFormatters.transaction.format({
+        ...base,
+        signatureScheme: 'ml-dsa-65',
+        pqPublicKey: samplePqPublicKey,
+        pqSignature: samplePqSignature,
+      })
+      expect(tx.signatureScheme).toBe('ml-dsa-65')
+      expect(tx.pqPublicKey).toBe(samplePqPublicKey)
+      expect(tx.pqSignature).toBe(samplePqSignature)
+      expect(tx.r).toBe('0x0')
+      expect(tx.s).toBe('0x0')
+      expect(tx.v).toBe(0n)
+      expect(tx.yParity).toBe(0)
+
+      // Only the old key names: there is no alias, so no PQ fields.
+      const oldKeys = {
+        ...base,
+        publicKey: samplePqPublicKey,
+        signature: samplePqSignature,
+      }
+      const old = seismicChainFormatters.transaction.format(oldKeys)
+      expect(old.signatureScheme).toBeUndefined()
+      expect(old.pqPublicKey).toBeUndefined()
+      expect(old.pqSignature).toBeUndefined()
+      expect('pqPublicKey' in old).toBe(false)
+      expect('pqSignature' in old).toBe(false)
+
+      // The scheme key did not change; the old key names still carry nothing.
+      const oldWithScheme = seismicChainFormatters.transaction.format({
+        ...oldKeys,
+        signatureScheme: 'ml-dsa-65',
+      })
+      expect(oldWithScheme.signatureScheme).toBe('ml-dsa-65')
+      expect(oldWithScheme.pqPublicKey).toBeUndefined()
+      expect(oldWithScheme.pqSignature).toBeUndefined()
+    }
   })
 
   test('an unknown signature scheme is passed through, not thrown on', async () => {
@@ -389,14 +435,14 @@ describe('existing transaction lookup and block response surfaces', () => {
       ...dynamic,
       type: '0x2' as const,
       signatureScheme: scheme,
-      publicKey: samplePqPublicKey,
-      signature: samplePqSignature,
+      pqPublicKey: samplePqPublicKey,
+      pqSignature: samplePqSignature,
     }
     const tx = seismicChainFormatters.transaction.format(dynamicRaw)
     expect(tx.type).toBe('eip1559')
     expect(tx.signatureScheme).toBe(scheme)
-    expect(tx.publicKey).toBe(samplePqPublicKey)
-    expect(tx.signature).toBe(samplePqSignature)
+    expect(tx.pqPublicKey).toBe(samplePqPublicKey)
+    expect(tx.pqSignature).toBe(samplePqSignature)
 
     const seismicRaw = {
       ...rawPqFullTransaction(fixture.vectors[0]),
@@ -502,7 +548,7 @@ describe('existing transaction lookup and block response surfaces', () => {
   })
 
   for (const type of ['0x4a', '0x4A'] as const) {
-    test(`${type} PQ full responses carry signatureScheme, publicKey, signature and zero sentinels`, () => {
+    test(`${type} PQ full responses carry signatureScheme, pqPublicKey, pqSignature and zero sentinels`, () => {
       const raw = { ...rawPqFullTransaction(fixture.vectors[0]), type }
       const tx = seismicChainFormatters.transaction.format(raw)
       if (tx.type !== 'seismic') throw new Error('Missing Seismic type')
@@ -512,8 +558,8 @@ describe('existing transaction lookup and block response surfaces', () => {
       expect(tx.v).toBe(0n)
       expect(tx.yParity).toBe(0)
       expect(tx.signatureScheme).toBe('ml-dsa-65')
-      expect(tx.publicKey).toBe(samplePqPublicKey)
-      expect(tx.signature).toBe(samplePqSignature)
+      expect(tx.pqPublicKey).toBe(samplePqPublicKey)
+      expect(tx.pqSignature).toBe(samplePqSignature)
     })
 
     test(`${type} ECDSA responses retain r/s/v and derive missing yParity from v`, () => {
@@ -526,8 +572,8 @@ describe('existing transaction lookup and block response surfaces', () => {
       expect(tx.s).toBe(raw.s)
       expect(tx.yParity).toBe(Number(raw.v))
       expect(tx.signatureScheme).toBeUndefined()
-      expect(tx.publicKey).toBeUndefined()
-      expect(tx.signature).toBeUndefined()
+      expect(tx.pqPublicKey).toBeUndefined()
+      expect(tx.pqSignature).toBeUndefined()
     })
   }
 
