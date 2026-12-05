@@ -54,6 +54,10 @@ import { getEncryption } from "seismic-viem";
 | `responseAesKey`  | `Hex` | Derived AES-256 key for decrypting signed-read responses        |
 | `encapsulatedKey` | `Hex` | 1,088-byte ML-KEM ciphertext the TEE decapsulates to the secret |
 
+### Throws
+
+`EncryptionUnavailableError` if `networkPk` is not a 1,184-byte ML-KEM-768 encapsulation key, for example the 33-byte secp256k1 key of a node that predates ML-KEM.
+
 ### Example
 
 ```typescript
@@ -85,6 +89,8 @@ The `ShieldedWalletClient` exposes encryption operations as client methods. Thes
 | `getEncapsulatedKey()`          | `Hex`          | Returns the client's ML-KEM ciphertext (encapsulated key)       |
 | `encrypt(plaintext, metadata)`  | `Promise<Hex>` | AES-GCM encrypt plaintext calldata with metadata as AAD         |
 | `decrypt(ciphertext, metadata)` | `Promise<Hex>` | AES-GCM decrypt ciphertext using metadata as AAD                |
+
+If the node did not serve an ML-KEM-768 key when the client was created, all four throw `EncryptionUnavailableError` (the client itself is still created and usable for transparent operations). `isEncryptionAvailable(walletClient)` reports this without throwing. See [Nodes without an ML-KEM-768 key](shielded-wallet-client.md#nodes-without-an-ml-kem-768-key).
 
 ### Example
 
