@@ -17,6 +17,7 @@ import {
   aesGcmDecrypt,
   hdfk,
   secp256k1Sig,
+  pqSigVerify,
 } from "seismic-viem";
 ```
 
@@ -30,6 +31,7 @@ import {
 | `aesGcmDecrypt` | `0x...0067` | AES-GCM decryption       | `aesKey`, `nonce`, `ciphertext` | `string` (plaintext)  |
 | `hdfk`          | `0x...0068` | HKDF key derivation      | `ikm`                           | `Hex` (derived key)   |
 | `secp256k1Sig`  | `0x...0069` | secp256k1 signing        | `sk`, `message`                 | `Signature`           |
+| `pqSigVerify`   | `0x...006b` | ML-DSA-65 verification   | `signature`, `digest`           | `boolean`             |
 
 {% hint style="info" %}
 Precompile calls execute within the TEE, ensuring cryptographic operations are performed in a secure environment. The inputs and outputs are transmitted over the encrypted channel established during client construction.
@@ -297,9 +299,57 @@ console.log("v:", signature.v);
 
 ---
 
+## Post-Quantum Signature Verification
+
+Verifies an ML-DSA-65 signature from a post-quantum account. The precompile input is `public_key ‖ signature ‖ digest` and the call costs 12,000 gas.
+
+### Standalone Function
+
+```typescript
+import { pqSigVerify } from "seismic-viem";
+
+const valid = await pqSigVerify(client, {
+  signature: "0x...", // public_key ‖ signature
+  digest: "0x...", // 32-byte signed digest
+});
+
+console.log("Valid:", valid);
+```
+
+### Parameters
+
+| Parameter   | Type  | Required | Description                                                                                     |
+| ----------- | ----- | -------- | ----------------------------------------------------------------------------------------------- |
+| `signature` | `Hex` | Yes      | `public_key ‖ signature`, as returned by a post-quantum account's `signMessage`/`signTypedData` |
+| `digest`    | `Hex` | Yes      | The signed 32-byte digest                                                                       |
+
+### Returns
+
+`boolean` -- `true` if the signature is valid. Malformed input lengths return `false` (the precompile returns a zero word at the same flat 12,000 gas; it does not revert).
+
+### Example
+
+```typescript
+import { pqSigVerify, privateKeyToPqAccount } from "seismic-viem";
+import { hashMessage } from "viem";
+
+const account = privateKeyToPqAccount("0xYour32ByteSeed");
+const message = "sign this message";
+const signature = await account.signMessage({ message });
+
+const valid = await pqSigVerify(client, {
+  signature,
+  digest: hashMessage(message),
+});
+
+console.log("Valid:", valid); // true
+```
+
+---
+
 ## Using Precompiles via Client
 
-All precompiles are available as methods directly on `ShieldedPublicClient` and `ShieldedWalletClient`, so you can call them without importing the standalone functions.
+All precompiles except `pqSigVerify` are available as methods directly on `ShieldedPublicClient` and `ShieldedWalletClient`, so you can call them without importing the standalone functions.
 
 | Client Method                       | Standalone Function             | Description              |
 | ----------------------------------- | ------------------------------- | ------------------------ |
@@ -362,6 +412,7 @@ Each precompile is defined as a `Precompile<P, R>` object with a standard interf
 | `aesGcmDecryptPrecompile` | `Precompile<AesGcmDecryptionParams, string>` |
 | `hdfkPrecompile`          | `Precompile<Hex, Hex>`                       |
 | `secp256k1SigPrecompile`  | `Precompile<Secp256K1SigParams, Signature>`  |
+| `pqSigVerifyPrecompile`   | `Precompile<PqSigVerifyParams, boolean>`     |
 
 The `CallClient` type accepts any client with a `.call()` method, so both `ShieldedPublicClient` and `ShieldedWalletClient` work with `callPrecompile`.
 
@@ -387,5 +438,5 @@ const randomValue = await callPrecompile({
 
 - [Shielded Public Client](shielded-public-client.md) -- Read-only client with precompile methods
 - [Shielded Wallet Client](shielded-wallet-client.md) -- Full-featured client with precompile methods
-- [Encryption](encryption.md) -- Client-side ECDH key exchange and AES-GCM encryption
+- [Encryption](encryption.md) -- Client-side ML-KEM key encapsulation and AES-GCM encryption
 - [Chains](chains.md) -- Chain configurations for Seismic networks

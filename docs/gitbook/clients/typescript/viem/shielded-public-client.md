@@ -80,7 +80,7 @@ Ordinary `getBalance()` remains unchanged and returns a compatibility placeholde
 | Action                        | Return Type      | Description                                                            |
 | ----------------------------- | ---------------- | ---------------------------------------------------------------------- |
 | `getNativeBalance(params)` | `Promise<bigint>` | Actual public native balance via `eth_getAccountInfo` |
-| `getTeePublicKey()`           | `Promise<Hex>`   | Fetch the TEE's secp256k1 public key via `seismic_getTeePublicKey` RPC |
+| `getTeePublicKey()`           | `Promise<Hex>`   | Fetch the TEE's ML-KEM-768 encapsulation key (1,184 bytes) via `seismic_getTeePublicKey` RPC |
 | `getStorageAt()`              | --               | Throws error (not supported on Seismic)                                |
 | `publicRequest()`             | `Promise<any>`   | Raw RPC request to the node                                            |
 | `explorerUrl(opts)`           | `string \| null` | Generate a block explorer URL                                          |
@@ -125,6 +125,35 @@ All standard viem `PublicActions` are available directly on the client:
 - `getBalance()`, `getCode()`, `call()`
 - `estimateGas()`, `waitForTransactionReceipt()`
 - All other viem public client methods
+
+### Post-Quantum Signatures in Transaction & Block Lookups (`includePqSignatures`)
+
+By default, `eth_getBlockByNumber`, `eth_getBlockByHash`, `eth_getTransactionByHash`, `eth_getTransactionByBlockHashAndIndex`, and `eth_getTransactionByBlockNumberAndIndex` remain strictly Ethereum-compatible: for ML-DSA-65 transactions they emit zero sentinel signature fields (`r: "0x0"`, `s: "0x0"`, `v: "0x0"`, `yParity: "0x0"`) and omit `signatureScheme`, `pqPublicKey`, and `pqSignature` (avoiding schema breaks for standard indexers and ~10.5 KB/tx JSON bloat).
+
+To inspect full ML-DSA-65 signatures, pass the optional trailing `includePqSignatures: true` boolean parameter to those RPC methods, or use the typed helpers exported from `seismic-viem`:
+
+```typescript
+import {
+  getBlockWithPqSignatures,
+  getTransactionWithPqSignature,
+} from "seismic-viem";
+
+// Calls eth_getTransactionByHash(hash, true)
+const tx = await getTransactionWithPqSignature(publicClient, { hash: txHash });
+if (tx?.signatureScheme === "ml-dsa-65") {
+  console.log(tx.pqPublicKey, tx.pqSignature);
+}
+
+// Calls eth_getBlockByNumber(blockNumber, true, true)
+const block = await getBlockWithPqSignatures(publicClient, {
+  blockNumber: 1n,
+  includeTransactions: true,
+});
+```
+
+When `includePqSignatures: true` is passed, ML-DSA-65 transactions include `{ signatureScheme: "ml-dsa-65", pqPublicKey: "0x...", pqSignature: "0x..." }` alongside the zero `r`/`s`/`v`/`yParity` sentinel fields. Classical ECDSA transactions always return their normal `r`/`s`/`v`/`yParity` fields.
+
+The key and the signature are deliberately not named `publicKey` / `signature`: generic Ethereum tooling (for example ethers v6 `formatTransactionResponse`) parses any `signature` key on a transaction object as a 64/65-byte ECDSA signature and throws on anything else.
 
 ## `getStorageAt` Disabled
 

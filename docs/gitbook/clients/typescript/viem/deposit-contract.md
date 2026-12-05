@@ -32,10 +32,10 @@ import {
   createShieldedWalletClient,
   depositContractPublicActions,
   depositContractWalletActions,
+  privateKeyToPqAccount,
   seismicTestnet,
 } from "seismic-viem";
 import { http } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
 
 const publicClient = createShieldedPublicClient({
   chain: seismicTestnet,
@@ -46,7 +46,7 @@ const walletClient = (
   await createShieldedWalletClient({
     chain: seismicTestnet,
     transport: http(),
-    account: privateKeyToAccount("0x..."),
+    account: privateKeyToPqAccount("0xYour32ByteSeed"),
   })
 ).extend(depositContractWalletActions);
 ```

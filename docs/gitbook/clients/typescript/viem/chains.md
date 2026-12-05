@@ -32,13 +32,12 @@ The public testnet for development and testing against a live Seismic network:
 
 ```typescript
 import { http } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
-import { createShieldedWalletClient, seismicTestnet } from "seismic-viem";
+import { createShieldedWalletClient, privateKeyToPqAccount, seismicTestnet } from "seismic-viem";
 
 const client = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToAccount("0x..."),
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 ```
 
@@ -48,13 +47,12 @@ Local development chain using Sanvil (Seismic's fork of Anvil). Chain ID `31337`
 
 ```typescript
 import { http } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
-import { createShieldedWalletClient, sanvil } from "seismic-viem";
+import { createShieldedWalletClient, privateKeyToPqAccount, sanvil } from "seismic-viem";
 
 const client = await createShieldedWalletClient({
   chain: sanvil,
   transport: http(),
-  account: privateKeyToAccount("0x..."),
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 ```
 
@@ -64,13 +62,12 @@ For running a local `seismic-reth --dev` node. Uses chain ID `5124` (same as tes
 
 ```typescript
 import { http } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
-import { createShieldedWalletClient, localSeismicDevnet } from "seismic-viem";
+import { createShieldedWalletClient, privateKeyToPqAccount, localSeismicDevnet } from "seismic-viem";
 
 const client = await createShieldedWalletClient({
   chain: localSeismicDevnet,
   transport: http(),
-  account: privateKeyToAccount("0x..."),
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 ```
 
@@ -163,7 +160,7 @@ Seismic chain configs use a custom transaction request type that extends viem's 
 
 ```typescript
 interface SeismicTxExtras {
-  encryptionPubkey: Hex; // Client's compressed secp256k1 public key
+  encapsulatedKey: Hex; // Client's ML-KEM ciphertext (1,088 bytes)
   encryptionNonce: Hex; // AES-GCM nonce for calldata encryption
   messageVersion: number; // Seismic message format version
   recentBlockHash: Hex; // Recent block hash for replay protection
@@ -178,7 +175,7 @@ You do not need to populate these fields manually. The shielded wallet client's 
 
 | Field              | Type      | Description                                               |
 | ------------------ | --------- | --------------------------------------------------------- |
-| `encryptionPubkey` | `Hex`     | Client's compressed secp256k1 public key                  |
+| `encapsulatedKey`  | `Hex`     | Client's ML-KEM ciphertext (1,088 bytes)                  |
 | `encryptionNonce`  | `Hex`     | Random nonce for AES-GCM encryption of calldata           |
 | `messageVersion`   | `number`  | Version of the Seismic message format                     |
 | `recentBlockHash`  | `Hex`     | Recent block hash used for transaction replay protection  |
