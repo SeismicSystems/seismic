@@ -39,6 +39,16 @@ pub fn is_bare_hex(s: &str, nbytes: usize) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// Whether a variable-width key is encoded as nonempty bare lowercase hex.
+///
+/// The spelling only, for a record read back from an archive: a committed
+/// founding archive keeps the candidate width of its day (33 bytes before the
+/// KEM) and must still replay. A candidate a node serves is held to the KEM's
+/// key width where it comes in, `node harvest`'s quote fetch.
+pub fn is_key_hex(s: &str) -> bool {
+    !s.is_empty() && is_bare_hex(s, s.len() / 2)
+}
+
 /// `s` is `0x` + 40 hex digits (either case): an address as the withdrawal
 /// credentials spell one.
 pub fn is_address(s: &str) -> bool {
@@ -111,7 +121,7 @@ pub struct FoundingRecord {
     /// The BLS consensus pubkey, bare lowercase hex (48 bytes).
     pub consensus_public_key: String,
     /// The `tx_io_pk@0` of the box's candidate `root_key`, bare lowercase hex
-    /// (33-byte compressed SEC1 point).
+    /// (the candidate encapsulation key).
     pub candidate_tx_io_public_key: String,
     /// The archived file, whole.
     pub document: serde_json::Value,
@@ -169,7 +179,12 @@ pub fn load_harvest_records(dir: &NetworkDir) -> anyhow::Result<FoundingRecords>
         field("harvest_nonce", 32)?;
         let node_public_key = field("node_public_key", 32)?;
         let consensus_public_key = field("consensus_public_key", 48)?;
-        let candidate_tx_io_public_key = field("candidate_tx_io_public_key", 33)?;
+        let candidate_tx_io_public_key = object
+            .get("candidate_tx_io_public_key")
+            .and_then(serde_json::Value::as_str)
+            .filter(|s| is_key_hex(s))
+            .context("invalid candidate_tx_io_public_key")?
+            .to_owned();
         if !object
             .get("evidence")
             .is_some_and(serde_json::Value::is_object)
@@ -239,7 +254,7 @@ pub fn pinned_box(records: &FoundingRecords) -> Option<(&str, &FoundingRecord)> 
 /// the manifest was assembled from.
 pub fn box_holding_the_pin<'a>(
     records: &'a FoundingRecords,
-    founding_tx_io_pk: &[u8; 33],
+    founding_tx_io_pk: &[u8],
 ) -> Option<&'a str> {
     let pin = hex::encode(founding_tx_io_pk);
     records

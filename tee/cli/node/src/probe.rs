@@ -174,7 +174,7 @@ impl Founding {
     /// records, only the pin is known.
     pub fn new(manifest: &Manifest, records: Option<&FoundingRecords>) -> Self {
         Self {
-            pin: hex::encode(manifest.founding_tx_io_pk),
+            pin: hex::encode(&manifest.founding_tx_io_pk),
             pinned_box: records
                 .and_then(|r| box_holding_the_pin(r, &manifest.founding_tx_io_pk))
                 .map(str::to_string),
