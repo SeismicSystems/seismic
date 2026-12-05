@@ -4,7 +4,7 @@
  * The default local and JSON-RPC account paths both build this typed message.
  * Post-quantum accounts (`privateKeyToPqAccount`, `mnemonicToPqAccount`,
  * `toPqAccount`) sign locally and return `{ signatureScheme: 'ml-dsa-65',
- * publicKey, signature }`. Classical ECDSA local accounts and wallet accounts
+ * pqPublicKey, pqSignature }`. Classical ECDSA local accounts and wallet accounts
  * (MetaMask, WalletConnect, Ledger, Trezor, Privy, etc.) sign locally or via
  * `eth_signTypedData_v4` and return `{ r, s, yParity }`. The caller forwards
  * `{ data: typedData, signature }` to `eth_sendRawTransaction` / `eth_call`.
@@ -129,10 +129,14 @@ export type EcdsaTypedDataSignature = {
   yParity: Hex
 }
 
+/**
+ * The node's JSON form of an ML-DSA-65 signature, as carried in the
+ * `signature` field of a typed-data request and on transaction objects.
+ */
 export type PqTypedDataSignature = {
   signatureScheme: 'ml-dsa-65'
-  publicKey: Hex
-  signature: Hex
+  pqPublicKey: Hex
+  pqSignature: Hex
 }
 
 export type SeismicTypedDataSignature =
@@ -149,7 +153,7 @@ type SignatureForAccount<TAccount extends Account> =
  * account/wallet to sign it (locally or via `eth_signTypedData_v4`).
  *
  * Returns both the typed-data payload and the parsed signature:
- * - Post-quantum (ML-DSA-65): `{ signatureScheme: 'ml-dsa-65', publicKey, signature }`
+ * - Post-quantum (ML-DSA-65): `{ signatureScheme: 'ml-dsa-65', pqPublicKey, pqSignature }`
  * - Classical ECDSA: `{ r, s, yParity }`
  *
  * Callers forward `{ data: typedData, signature }` to the node — the node
@@ -182,9 +186,11 @@ export const signSeismicTxTypedData = async <
     if (tx.authorizationList?.length) {
       throw new Error('Authorization lists cannot be post-quantum signed')
     }
+    const { publicKey, signature } = splitPqSignature(encodedSignature)
     const pqSig: PqTypedDataSignature = {
       signatureScheme: 'ml-dsa-65',
-      ...splitPqSignature(encodedSignature),
+      pqPublicKey: publicKey,
+      pqSignature: signature,
     }
     return {
       // @ts-ignore

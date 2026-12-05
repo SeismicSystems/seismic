@@ -17,7 +17,7 @@ import {
   AccountNotFoundError,
   AccountTypeNotSupportedError,
 } from '@sviem/error/account.ts'
-import { TX_SIGNATURE_GAS, shieldedWriteGas } from '@sviem/tx/gas.ts'
+import { TX_SIGNATURE_GAS, gasLimitFromTwinEstimate } from '@sviem/tx/gas.ts'
 import type { GasPayment } from '@sviem/tx/gasPayment.ts'
 import { normalizeGasPayment } from '@sviem/tx/gasPayment.ts'
 import {
@@ -209,21 +209,30 @@ export async function sendShieldedTransaction<
           })
           // Charge for the scheme of the account that signs. The typed-data
           // path signs with `client.account`, also when `account` was passed
-          // as a bare address (parsed as a json-rpc account).
+          // as a bare address (parsed as a json-rpc account). The twin is
+          // always signed by `client.account` (see `estimateShieldedGas`).
           const signer =
             metadata.seismicElements.messageVersion ===
             TYPED_DATA_MESSAGE_VERSION
               ? client.account
               : account
-          const signatureGas = isPqAccount(signer) ? TX_SIGNATURE_GAS : 0n
-          return shieldedWriteGas(
+          // The node metered the twin's ciphertext; the write carries its own
+          // (already final: the gas limit is not part of the AAD).
+          return gasLimitFromTwinEstimate({
             estimate,
-            plaintextCalldata ?? '0x',
-            encryptedCalldata,
-            to == null,
-            authorizationList?.length ?? 0,
-            signatureGas
-          )
+            twin: {
+              data: estimateEncryptedCalldata,
+              create: to == null,
+              authorizations: 0,
+              signatureGas: isPqAccount(client.account) ? TX_SIGNATURE_GAS : 0n,
+            },
+            actual: {
+              data: encryptedCalldata,
+              create: to == null,
+              authorizations: authorizationList?.length ?? 0,
+              signatureGas: isPqAccount(signer) ? TX_SIGNATURE_GAS : 0n,
+            },
+          })
         })())
 
       // Fill remaining fee fields via prepareTransactionRequest.

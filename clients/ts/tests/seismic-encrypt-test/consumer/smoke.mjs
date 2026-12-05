@@ -39,9 +39,7 @@ for (const [name, api] of [
       to: tx.to ?? null,
       value: BigInt(tx.value),
       data: tx.input,
-      // The frozen fixture predates the encryptionPubkey -> encapsulatedKey
-      // rename and carries a 33-byte key in that RLP position.
-      encapsulatedKey: `0x${tx.encryptionPubkey}`,
+      encapsulatedKey: tx.encapsulatedKey,
       encryptionNonce: toHex(BigInt(tx.encryptionNonce), { size: 12 }),
       messageVersion: Number(tx.messageVersion),
       recentBlockHash: tx.recentBlockHash,
