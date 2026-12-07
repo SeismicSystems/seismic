@@ -24,7 +24,7 @@ const validSeismicTx: TransactionSerializableSeismic = {
   to: ENCODING_TEST_TO,
   value: 0n,
   data: '0xdeadbeef' as Hex,
-  encryptionPubkey: ENCRYPTION_PK,
+  encapsulatedKey: ENCRYPTION_PK,
   encryptionNonce: ENCODING_TEST_ENCRYPTION_NONCE,
   messageVersion: 0,
   recentBlockHash: ENCODING_TEST_RECENT_BLOCK_HASH,
@@ -57,10 +57,10 @@ export const testSerializeMissingGas = () =>
 export const testSerializeMissingTo = () =>
   expectThrowsWithoutField('to', 'Seismic transactions require to')
 
-export const testSerializeMissingEncryptionPubkey = () =>
+export const testSerializeMissingEncapsulatedKey = () =>
   expectThrowsWithoutField(
-    'encryptionPubkey',
-    'Seismic transactions require encryptionPubkey'
+    'encapsulatedKey',
+    'Seismic transactions require encapsulatedKey'
   )
 
 export const testSerializeMissingEncryptionNonce = () =>

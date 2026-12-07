@@ -21,6 +21,9 @@ export const txSignatureScheme: Signer = ml_dsa65
 /** Calldata encryption: ML-KEM-768 (FIPS 203) to the TEE's encapsulation key. */
 export const txKem: KEM = ml_kem768
 
+/** Byte length of the TEE's `txKem` encapsulation key (`getTeePublicKey`). */
+export const TX_ENCAPSULATION_KEY_LENGTH = txKem.lengths.publicKey!
+
 export const TX_PUBLIC_KEY_LENGTH = txSignatureScheme.lengths.publicKey!
 export const TX_SIGNATURE_LENGTH = txSignatureScheme.lengths.signature!
 

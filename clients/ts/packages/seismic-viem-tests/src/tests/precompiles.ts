@@ -1,10 +1,16 @@
 import { expect } from 'bun:test'
-import { AesKeyDomain, generateAesKey } from 'seismic-viem'
+import {
+  AesKeyDomain,
+  generateAesKey,
+  pqSigVerify,
+  privateKeyToPqAccount,
+} from 'seismic-viem'
 import { compressPublicKey } from 'seismic-viem'
-import { Chain, hexToBytes, recoverMessageAddress } from 'viem'
+import { Chain, hashMessage, hexToBytes, recoverMessageAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 
 import { httpPublicClient } from '@sviem-tests/clients.ts'
+import { TEST_ACCOUNT_PRIVATE_KEY } from '@sviem-tests/constants.ts'
 
 export type PublicClientConfig = {
   chain: Chain
@@ -106,4 +112,22 @@ export const testSecp256k1 = async ({ chain, url }: PublicClientConfig) => {
     signature: signature,
   })
   expect(recoveredAddress).toBe(address)
+}
+
+export const testPqSigVerify = async ({ chain, url }: PublicClientConfig) => {
+  const publicClient = httpPublicClient({ chain, url })
+  const account = privateKeyToPqAccount(TEST_ACCOUNT_PRIVATE_KEY)
+  const signature = await account.signMessage({ message: 'i signed this' })
+  expect(
+    await pqSigVerify(publicClient, {
+      signature,
+      digest: hashMessage('i signed this'),
+    })
+  ).toBe(true)
+  expect(
+    await pqSigVerify(publicClient, {
+      signature,
+      digest: hashMessage('i did not sign this'),
+    })
+  ).toBe(false)
 }

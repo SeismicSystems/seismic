@@ -49,6 +49,7 @@ export {
   testEcdh,
   testHkdfHex,
   testHkdfString,
+  testPqSigVerify,
   testRng,
   testRngWithPers,
   testSecp256k1,
@@ -107,7 +108,7 @@ export {
   testSerializeMissingGasPrice,
   testSerializeMissingGas,
   testSerializeMissingTo,
-  testSerializeMissingEncryptionPubkey,
+  testSerializeMissingEncapsulatedKey,
   testSerializeMissingEncryptionNonce,
   testSerializeMissingRecentBlockHash,
   testSerializeMissingExpiresAtBlock,
@@ -138,6 +139,16 @@ export {
   testNativeBalanceNeverFallsBack,
   testNativeBalanceOnNode,
 } from '@sviem-tests/tests/balance.ts'
+
+export {
+  testRawSignedSeismicTx,
+  testStandardTxTypes,
+} from '@sviem-tests/tests/signingPaths.ts'
+
+export {
+  testPqSignatureLookups,
+  testPqSignatureLookupsSeismic,
+} from '@sviem-tests/tests/pqSignatureLookups.ts'
 
 export { testRngDifferentPersProducesDifferentResults } from '@sviem-tests/tests/rngUniqueness.ts'
 

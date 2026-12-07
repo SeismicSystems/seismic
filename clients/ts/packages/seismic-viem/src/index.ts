@@ -2,8 +2,18 @@ export type { GasPayment, GasPaymentOptions } from '@sviem/tx/gasPayment.ts'
 export { normalizeGasPayment } from '@sviem/tx/gasPayment.ts'
 export type { CreateSeismicDevnetParams } from '@sviem/chain.ts'
 export type {
+  GetBlockWithPqSignaturesParameters,
+  GetTransactionWithPqSignatureParameters,
+} from '@sviem/actions/pqLookups.ts'
+export {
+  getBlockWithPqSignatures,
+  getTransactionWithPqSignature,
+} from '@sviem/actions/pqLookups.ts'
+export type {
+  PqSignatureFields,
   RpcSeismicTransaction,
   RpcSeismicTransactionResponse,
+  SeismicBlock,
   SeismicTransaction,
   SeismicTransactionResponse,
 } from '@sviem/tx/response.ts'
@@ -46,6 +56,11 @@ export {
 } from '@sviem/tx/seismicRpc.ts'
 
 export { signSeismicTxTypedData } from '@sviem/tx/signSeismicTypedData.ts'
+export type {
+  EcdsaTypedDataSignature,
+  PqTypedDataSignature,
+  SeismicTypedDataSignature,
+} from '@sviem/tx/signSeismicTypedData.ts'
 
 export { getShieldedContract } from '@sviem/contract/contract.ts'
 export {
@@ -74,6 +89,12 @@ export {
   createShieldedWalletClient,
   getEncryption,
 } from '@sviem/client.ts'
+export {
+  encryptionActions,
+  isEncryptionAvailable,
+} from '@sviem/actions/encryption.ts'
+export { EncryptionUnavailableError } from '@sviem/error/encryption.ts'
+export type { EncryptionActions } from '@sviem/actions/encryption.ts'
 
 export {
   isPqAccount,
@@ -102,6 +123,13 @@ export {
   txKem,
   txSignatureScheme,
 } from '@sviem/crypto/pq.ts'
+export {
+  ML_DSA_65_SIGNATURE_GAS,
+  TX_SIGNATURE_GAS,
+  gasLimitFromTwinEstimate,
+  seismicPoolGasMinimum,
+} from '@sviem/tx/gas.ts'
+export type { WireGasParameters } from '@sviem/tx/gas.ts'
 
 export type {
   ShieldedPublicClient,
