@@ -87,7 +87,7 @@ jobs:
   plan:
     name: plan the release
     # 24.04 for python 3.12's tomllib (the version check); builds nothing.
-    runs-on: ubuntu-24.04
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     outputs:
       publish: ${{ steps.info.outputs.publish }}
@@ -178,9 +178,9 @@ jobs:
       matrix:
         target:
           - platform: linux_amd64
-            runner: ubuntu-22.04
+            runner: depot-ubuntu-22.04-4
           - platform: linux_arm64
-            runner: ubuntu-22.04-arm
+            runner: depot-ubuntu-22.04-arm-4
           - platform: darwin_arm64
             runner: macos-14
     runs-on: ${{ matrix.target.runner }}
@@ -269,7 +269,7 @@ jobs:
     name: publish ${{ needs.plan.outputs.tag }}
     needs: [plan, build]
     if: needs.plan.outputs.publish == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     permissions:
       contents: write
@@ -382,9 +382,9 @@ jobs:
       matrix:
         target:
           - platform: linux_amd64
-            runner: ubuntu-22.04
+            runner: depot-ubuntu-22.04-4
           - platform: linux_arm64
-            runner: ubuntu-22.04-arm
+            runner: depot-ubuntu-22.04-arm-4
           - platform: darwin_arm64
             runner: macos-14
     runs-on: ${{ matrix.target.runner }}

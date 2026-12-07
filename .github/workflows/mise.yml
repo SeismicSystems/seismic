@@ -14,7 +14,7 @@ concurrency:
 jobs:
   # linter for the mise.toml files themselves, to catch common mistakes and enforce consistency across the files.
   validate-tasks:
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
