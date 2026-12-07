@@ -9,7 +9,7 @@ icon: download
 
 | Requirement | Version | Notes                                                                                                  |
 | ----------- | ------- | ------------------------------------------------------------------------------------------------------ |
-| Node.js     | 18+     | LTS recommended; install via [nvm](https://github.com/nvm-sh/nvm) or [nodejs.org](https://nodejs.org/) |
+| Node.js     | 20.19+  | LTS recommended; install via [nvm](https://github.com/nvm-sh/nvm) or [nodejs.org](https://nodejs.org/) |
 | viem        | 2.x     | Peer dependency -- installed alongside seismic-viem                                                    |
 
 ## Install
@@ -60,14 +60,16 @@ bun add seismic-viem viem
 
 The following cryptographic libraries are bundled internally and do **not** need to be installed separately:
 
-| Package          | Purpose                                     |
-| ---------------- | ------------------------------------------- |
-| `@noble/hashes`  | SHA-256, HKDF, and other hash functions     |
-| `@noble/curves`  | Elliptic curve operations (secp256k1, ECDH) |
-| `@noble/ciphers` | AES-GCM encryption and decryption           |
+| Package               | Purpose                                        |
+| --------------------- | ---------------------------------------------- |
+| `@noble/hashes`       | SHA-256, HKDF, and other hash functions        |
+| `@noble/curves`       | Elliptic curve operations (secp256k1, ECDH)    |
+| `@noble/ciphers`      | AES-GCM encryption and decryption              |
+| `@noble/post-quantum` | ML-KEM-768 encapsulation and ML-DSA-65 signing |
+| `@scure/bip39`        | Mnemonic-to-seed for `mnemonicToPqAccount`     |
 
 {% hint style="info" %}
-The `@noble/*` packages handle all client-side cryptographic operations including ECDH key exchange with the TEE and AES-GCM calldata encryption. They are bundled as direct dependencies of seismic-viem, so you never need to install or import them yourself.
+The `@noble/*` and `@scure/*` packages handle all client-side cryptographic operations including ML-KEM key encapsulation with the TEE and AES-GCM calldata encryption. They are bundled as direct dependencies of seismic-viem, so you never need to install or import them yourself.
 {% endhint %}
 
 ## Module Format
@@ -96,18 +98,20 @@ Create `index.ts`:
 
 ```typescript
 import { http } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
-import { createShieldedWalletClient, seismicTestnet } from "seismic-viem";
+import { createShieldedWalletClient, privateKeyToPqAccount, seismicTestnet } from "seismic-viem";
 
 const client = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToAccount("0x..."),
+  // A fresh 32-byte seed, never a key that was used for ECDSA.
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 
 const blockNumber = await client.getBlockNumber();
 console.log("Connected! Block:", blockNumber);
 ```
+
+`privateKeyToPqAccount` takes a new 32-byte seed, not an existing Ethereum private key. See [Post-quantum account seeds](shielded-wallet-client.md#post-quantum-account-seeds).
 
 Run it:
 
@@ -149,11 +153,11 @@ npm ls viem
 
 ### Node.js Version
 
-`seismic-viem` requires Node.js 18 or newer for native `fetch` and `crypto` support:
+`seismic-viem` requires Node.js 20.19 or newer. Its post-quantum dependency `@noble/post-quantum` (ML-DSA-65 and ML-KEM-768) declares `node >= 20.19.0` and needs the global Web Crypto API (`globalThis.crypto.getRandomValues`):
 
 ```bash
 node --version
-# Should be >= v18.0.0
+# Should be >= v20.19.0
 ```
 
 ### ESM/CJS Interop
