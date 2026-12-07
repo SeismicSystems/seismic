@@ -249,51 +249,31 @@ section is the cryptography. The responder's policy decision inside it, and the
 step-by-step sequence, belong to [chain-backed
 admission](chain-backed-admission.md#where-admission-sits-in-the-join).
 
-**Construction.** ECIES on secp256k1: ECDH gives a shared secret, HKDF-SHA256
-over it gives an AES-256 key
-([`RootKeyWrap`](../key-schedule.md#layer-2--ecdh-shared-secrets)), and
-AES-256-GCM wraps `root_key` under a fresh random 12-byte nonce. This is the
-same primitive stack TxSeismic uses, with the requester's per-session ephemeral
-pubkey playing the role `tx_io_pk` plays for transaction submission. Mutual TDX
-attestation is grafted onto it: the requester's quote binds its ephemeral
-pubkey, and the responder's binds its own ephemeral pubkey **and** the wrapped
-ciphertext.
+The joining custodian generates a fresh ML-KEM-768 key pair for each attempt.
+Its attestation service calls `getWrappedRootKeyV2` with the public key, a
+fresh 32-byte nonce and a quote binding both to its network ID. The responder
+checks the quote and admission policy before its custodian encapsulates to
+that key. The custodian derives an AES-256-GCM key from the KEM shared secret
+using HKDF-SHA256 and the [root-wrap label](../key-schedule.md#root-key-bootstrap).
+It encrypts the 32-byte root with a fresh 12-byte nonce and the verified
+request digest as additional authenticated data.
 
-**Both ephemeral secrets stay in a custodian.** The requester's custodian mints
-the keypair and retains the secret, handing the network-facing service only the
-public half and an opaque attempt id; the responder's custodian mints its own
-and drops it after the wrap. The attestation service on either side never holds
-a key that could open the ciphertext it is carrying
-([`bootstrap.rs`](https://github.com/SeismicSystems/enclave/blob/seismic/bin/attestation-service/src/bootstrap.rs)).
+The responder's quote commits to the entire request digest, the KEM
+ciphertext and the wrapped root. The joiner recomputes the digest from its
+own request and verifies that quote before asking its custodian to
+decapsulate and open the response. The custodian consumes the attempt and
+checks that the recovered root derives the manifest's founding tx-io public
+key before installing it. The network-facing services handle only public
+key material, ciphertexts and quotes.
 
-What the construction buys:
-
-- **One primitive stack, shared with TxSeismic.** secp256k1 ECDH →
-  HKDF-SHA256 → AES-256-GCM. One implementation, one audit surface, one set of
-  cross-language test vectors. No second curve, no HPKE alongside ECIES.
-- **End-to-end secrecy.** `root_key` transits under a key derivable only by the
-  two custodians. A compromised attestation service on either side can neither
-  read the response nor substitute a key of its own.
-- **Freshness.** The requester's 32-byte nonce is fresh per handshake and bound
-  into both quotes and the AEAD's AAD, so no captured quote or response replays
-  onto a later exchange.
-- **Key binding.** The transcript each quote attests names an ephemeral pubkey
-  whose secret sits in the local custodian. Another process in the same guest
-  cannot substitute its own key and reach the plaintext: the wrap and install
-  methods are granted to one user, and the install path needs the attempt the
-  custodian retained.
-- **Ciphertext integrity beyond the AEAD tag.** The responder's quote commits to
-  the wrapped bytes themselves, so tampering after the quote is signed is
-  detectable independently of the tag.
-- **Transcript binding on unwrap.** The verified request binding is the AEAD's
-  AAD. The requester recomputes it from its own copies of the transcript rather
-  than trusting the response to echo it, and hands that to its custodian to
-  unwrap with, so a wrapped key lifted from any other handshake fails to open.
-- **Forward secrecy.** Both ephemeral secrets are dropped after the exchange, so
-  a later compromise of a long-lived key does not decrypt a captured handshake.
-- **Transport independence.** Confidentiality, integrity, freshness, and
-  authentication all live in the request and response bodies. Plain HTTP is a
-  choice, not a compromise ([design rationale](#design-rationale)).
+**Founding and upgrades.** Use an image containing the v2 attestation service
+and custodian on every founding node. Pin v2 image measurements at founding and exclude images that can release the root over v1.
+Before accepting sensitive traffic, join a second node, verify that both
+derive the same epoch-zero tx-io public key, and reboot the joiner while the
+first custodian stays live. Old and new join endpoints are incompatible. A
+network founded with v1 needs a separate migration plan before replacing
+custodians holding its only live copies of the root. A fresh founding root
+avoids carrying forward exposure from earlier classical transfers.
 
 The responder's side of the appraisal is live policy read from the chain. The
 requester's side confirms a genuine Azure TDX guest for this exact transcript
@@ -466,9 +446,7 @@ current threat model does not require it. Periodic rotation was rejected on its
 own terms: it bounds nothing under pass-plaintext, and it charges every client
 an epoch-tracking cost.
 
-**ECIES on secp256k1 rather than HPKE on X25519**
-([the handshake](#the-root-key-handshake)). Seismic already runs an ECIES path
-on secp256k1 for TxSeismic, with implementations and known-answer vectors in
-Rust, TypeScript, and Python. Adopting a second curve and a second construction
-for the bootstrap would double the audit surface to buy a cleaner standard, for
-a protocol whose peers all ship in the same release.
+**Post-quantum root transfer.** A recording of a classical join can outlive
+the security of its ECDH exchange. The v2 join uses the same ML-KEM-768
+implementation used for calldata, with a fresh key pair per attempt and a
+separate wrapping label. The existing TDX evidence authenticates each peer.
