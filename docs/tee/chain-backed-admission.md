@@ -69,8 +69,8 @@ sequenceDiagram
     participant C as responder custodian<br/>(holds root_key)
     participant N as responder reth<br/>(MeasurementRegistry)
 
-    J->>J: 1. quote over<br/>root_key_request_binding(network_id, nonce, eph_pk)
-    J->>R: RootKeyRequest {nonce, eph_pk, evidence}
+    J->>J: 1. quote over<br/>root_key_request_binding(network_id, nonce, encapsulation_key)
+    J->>R: RootKeyRequest {nonce, encapsulation_key, evidence}
     R->>R: 2a. verify the quote chain, its freshness,<br/>and that report_data carries the binding recomputed<br/>from the responder's OWN network_id
     alt reth at block 0
         R->>N: 2b. isAccepted(admissionId) at block 0<br/>of the manifest-pinned chain — the founding policy
@@ -79,13 +79,13 @@ sequenceDiagram
         R->>N: 2b. isAccepted(admissionId) at a fresh finalized block<br/>of the manifest-pinned chain — the live policy
         N-->>R: true
     end
-    R->>C: 3. WrapRootKey(request binding, joiner eph_pk,<br/>admitted_on)
+    R->>C: 3. WrapRootKey(request binding, joiner encapsulation_key,<br/>admitted_on)
     Note over C: a founding-policy wrap needs the<br/>custodian to still honor it
-    C-->>R: wrapped root_key + responder eph_pk
+    C-->>R: wrapped root_key + kem_ciphertext
     R->>R: 4. quote over root_key_response_binding(...)
-    R-->>J: RootKeyResponse {eph_pk, wrapped, evidence}
+    R-->>J: RootKeyResponse {kem_ciphertext, wrapped, evidence}
     J->>J: 5. verify the responder's quote and binding
-    J->>JC: 6. InstallRootKeyFromVerifiedBootstrapResponse<br/>(request binding, responder eph_pk, wrapped root_key)
+    J->>JC: 6. InstallRootKeyFromVerifiedBootstrapResponse<br/>(request binding, kem_ciphertext, wrapped root_key)
     JC-->>J: installed
 ```
 

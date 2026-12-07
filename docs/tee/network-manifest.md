@@ -155,7 +155,7 @@ file hashing preserves the `sha256sum` property.
 `network_id` commits to every field, because the hashed bytes hold it. The
 subsections say which facts can be fields at all, which ones the manifest
 carries directly rather than through a genesis digest, what each digest covers,
-and how the bootstrap policy and the root-key pin are used.
+and how the bootstrap policy and the root-key pin are used. The example abbreviates the 1,184-byte founding key.
 
 ```json
 {
@@ -163,7 +163,7 @@ and how the bootstrap policy and the root-key pin are used.
     "chain_id": 5124,
     "genesis_hash": "0x78ab9057bb67f95a6182969c5d755ac02802c98c0d2f0d8daeb52f4bddc60be5"
   },
-  "founding_tx_io_pk": "0x03f39b46b20d0f2f9c8d45206d6c1cdf8a3332c7b7b96dad5c1f0d0051585d7329",
+  "founding_tx_io_pk": "<hex-encoded 1,184-byte ML-KEM-768 public key>",
   "manifest_version": 1,
   "measurements": {
     "bootstrap_policy_hash": "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
@@ -191,7 +191,7 @@ documentation is this table.
 | `summit.namespace`                   | string      | The BLS signature domain separator. Must equal the genesis file's value; duplicated here so a verifier need not parse TOML. Distinct namespaces are what stop a validator key active on two chains from producing votes valid on both.                                                                                                                                                                                                                                                         |
 | `measurements.bootstrap_policy_hash` | 32-byte hex | SHA-256 of the bootstrap policy document's bytes — the founding accepted measurement set, promoted from seismic-images' `make measure` output. The document format is the [attestation crate's](https://github.com/SeismicSystems/attested-tls/blob/main/crates/attestation/README.md) list of per-image measurement records, one file covering every attestation type.                                                                                                                        |
 | `measurements.registry`              | address     | The measurement registry, duplicated from the genesis alloc for verifiers that do not hold the genesis file. Grouping it under `measurements` is deliberate: this contract's storage and the bootstrap document are two representations of one measurement set. Who may change it is registry state (`admin()`), seeded in the genesis alloc and so committed through `eth.genesis_hash`.                                                                                                      |
-| `founding_tx_io_pk`                  | 33-byte hex | `tx_io_pk@0` of the `root_key` the network was founded with: the founding box's candidate, a compressed secp256k1 point. The custodian keeps its candidate, and installs a fetched key, only if it derives this; a client encrypts to it ([the root-key pin](#the-root-key-pin)).                                                                                                                                                                                                           |
+| `founding_tx_io_pk`                  | 1,184-byte hex | `tx_io_pk@0` of the `root_key` the network was founded with: the founding box's candidate, an ML-KEM-768 encapsulation key. The custodian keeps its candidate, and installs a fetched key, only if it derives this; a client encrypts to it ([the root-key pin](#the-root-key-pin)).                                                                                                                                                                                                           |
 
 The registry field is named by role, not by contract class, so a contract
 rename never touches the hashed schema. Today the role is filled by
@@ -490,8 +490,8 @@ quote from the right image on the wrong fork fails here:
 
 ```text
 tx_io_binding             = SHA256("seismic-tx-io-v1:"        || network_id || tx_io_pk || epoch_be64)
-root_key_request_binding  = SHA256("seismic-root-key-req-v1:" || network_id || nonce_b || eph_pk_b)
-root_key_response_binding = SHA256("seismic-root-key-resp-v1:"|| network_id || nonce_b || eph_pk_a || wrapped)
+root_key_request_binding  = SHA256("seismic-root-key-req-v2:" || network_id || nonce_b || encapsulation_key)
+root_key_response_binding = SHA256("seismic-root-key-resp-v2:" || root_key_request_binding || len_be64(kem_ciphertext) || kem_ciphertext || wrapped)
 deploy_verification_binding  = SHA256("seismic-deploy-v1:"       || network_id || deployment_nonce)
 ```
 
@@ -500,15 +500,11 @@ in the quote's `report_data`, and a verifier recomputes the binding from its
 *own* `network_id` plus the fields the message claims, then compares. Nothing
 the message asserts is trusted for that check.
 
-The layout rule is enforced by the Rust signatures in
-[`bindings.rs`](https://github.com/SeismicSystems/enclave/blob/seismic/crates/attestation/src/bindings.rs)
-(`&NetworkId`, fixed-size nonces and compressed points, `u64` epochs, a `&[u8]`
-tail only): domain string first, then fixed-length fields, at most one
-variable-length field and only in tail position. That keeps plain concatenation
-injective without length prefixes. A test pins each digest against an
-independently computed vector. Both sides of the root-key handshake verify the
-peer's binding against *their own* `network_id`, and a mismatch is a hard
-reject.
+The v2 request ends with the 1,184-byte ML-KEM encapsulation key. The v2
+response prefixes the 1,088-byte KEM ciphertext with its length as an
+unsigned 64-bit big-endian integer. The final 60 bytes are the AES-GCM
+nonce, encrypted root and tag. Both parties reconstruct the request digest
+using their own network ID. The [binding tests](https://github.com/SeismicSystems/enclave/blob/e1cef88ab510705205aabf61202c642cb1a5fe94/crates/attestation/src/bindings.rs) pin independent digest vectors.
 
 The one attested exchange that cannot bind `network_id` is the founding harvest,
 which happens before the manifest exists; it binds a deploy-supplied nonce
@@ -521,7 +517,7 @@ every binding: `getTxIoAttestationEvidence(epoch)` answers with
 `tx_io_binding(network_id, tx_io_pk, epoch)`,
 `getDeployVerificationEvidence(deployment_nonce)` answers with
 `deploy_verification_binding(network_id, deployment_nonce)` — the caller
-contributes only freshness — and `getWrappedRootKey` runs the request and
+contributes only freshness — and `getWrappedRootKeyV2` runs the request and
 response bindings above. Two more manifest fields feed its
 admission path: `measurements.registry`, the contract it asks for a
 verdict, and `eth.genesis_hash`, the chain that contract has to live on.
