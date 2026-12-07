@@ -29,7 +29,7 @@ defaults:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
@@ -48,7 +48,7 @@ jobs:
       - run: mise run test::unit
 
   test-sanvil:
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -67,7 +67,7 @@ jobs:
       - run: mise run test::integration::sanvil
 
   test-sreth:
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6

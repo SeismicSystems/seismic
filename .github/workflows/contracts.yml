@@ -23,7 +23,7 @@ defaults:
 
 jobs:
   contracts-test:
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
@@ -34,7 +34,7 @@ jobs:
       - run: mise run test
 
   contracts-fmt-check:
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
@@ -45,7 +45,7 @@ jobs:
       - run: mise run fmt-check
 
   contracts-artifacts-check:
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6

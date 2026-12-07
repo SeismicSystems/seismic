@@ -44,7 +44,7 @@ env:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
@@ -85,7 +85,7 @@ jobs:
   # just published, on each platform — is seismic-tee-release.yml's `install`
   # job.
   check-install-script:
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
@@ -95,7 +95,7 @@ jobs:
     # 24.04 rather than -latest: the image's binaries are lifted from its
     # initrd and linked against the host's glibc and OpenSSL here, so the
     # runner's userland is part of what this job pins.
-    runs-on: ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
