@@ -39,7 +39,7 @@
 # variable.
 #
 # Three native builds and no cross-compilation: linux amd64 and arm64 on
-# ubuntu-22.04, macOS arm64 on macos-14. Every runner is pinned, never
+# ubuntu-22.04, macOS arm64 on macos-15. Every runner is pinned, never
 # `-latest`: the Linux binaries link glibc dynamically and need the build
 # host's version or newer at run time, so the build host IS the
 # compatibility floor — glibc 2.35, i.e. Ubuntu 22.04 / Debian 12 and later
@@ -182,7 +182,7 @@ jobs:
           - platform: linux_arm64
             runner: depot-ubuntu-22.04-arm-4
           - platform: darwin_arm64
-            runner: macos-14
+            runner: macos-15
     runs-on: ${{ matrix.target.runner }}
     timeout-minutes: 90
     permissions:
@@ -386,7 +386,7 @@ jobs:
           - platform: linux_arm64
             runner: depot-ubuntu-22.04-arm-4
           - platform: darwin_arm64
-            runner: macos-14
+            runner: macos-15
     runs-on: ${{ matrix.target.runner }}
     timeout-minutes: 10
     steps:
