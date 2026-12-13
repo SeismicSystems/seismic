@@ -1,6 +1,19 @@
 import { describe, test } from 'bun:test'
 
 import {
+  testCreateNonceAbove64Bits,
+  testCreateNonceAcceptsSafeIntegerNumber,
+  testCreateNonceMax96BitValue,
+  testCreateNonceNoCollisionAbove64Bits,
+  testCreateNonceRejectsAt96Bits,
+  testCreateNonceRejectsNegative,
+  testCreateNonceRejectsUnsafeNumber,
+  testCreateNonceSmallValueUnchanged,
+  testCreateNonceZero,
+  testEncryptDecryptWithLargeNumericNonce,
+  testNumericAndHexNoncePathsAgree,
+} from '@sviem-tests/tests/aesNonce.ts'
+import {
   testNativeBalanceBlockSelection,
   testNativeBalanceModes,
   testNativeBalanceNeverFallsBack,
@@ -255,5 +268,26 @@ describe('signed-read response IV', () => {
 describe('signedCall envelope handling', () => {
   test('rejects a bare 0x result', async () => {
     await testSignedCallRejectsBareZeroX()
+  })
+})
+
+describe('AES-GCM numeric nonces', () => {
+  test('encodes zero', testCreateNonceZero)
+  test('encodes small values as before', testCreateNonceSmallValueUnchanged)
+  test('encodes values above 2^64', testCreateNonceAbove64Bits)
+  test(
+    'values above 2^64 do not collide with small values',
+    testCreateNonceNoCollisionAbove64Bits
+  )
+  test('encodes the maximum 96-bit value', testCreateNonceMax96BitValue)
+  test('rejects values at 2^96', testCreateNonceRejectsAt96Bits)
+  test('rejects negative values', testCreateNonceRejectsNegative)
+  test('rejects non-safe-integer numbers', testCreateNonceRejectsUnsafeNumber)
+  test('accepts safe-integer numbers', testCreateNonceAcceptsSafeIntegerNumber)
+  test('encrypt/decrypt roundtrips with a large numeric nonce', async () => {
+    await testEncryptDecryptWithLargeNumericNonce()
+  })
+  test('numeric and hex nonce paths agree', async () => {
+    await testNumericAndHexNoncePathsAgree()
   })
 })
