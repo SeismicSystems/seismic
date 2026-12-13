@@ -8,6 +8,7 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+seismic-crypto.workspace = true
 # The same edges as ../node/Cargo.toml, and no edge to it: this group never
 # contacts a node, so nothing that reaches one is in reach from here.
 seismic-tee-common.workspace = true

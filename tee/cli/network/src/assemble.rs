@@ -46,6 +46,7 @@ use std::process::ExitCode;
 use alloy_primitives::Address;
 use anyhow::{Context as _, bail};
 use clap::Args;
+use seismic_crypto::pq::{Kem, TxKem};
 use seismic_manifest::{
     EthManifest, MeasurementsManifest, NetworkManifestV1, SummitManifest, render,
 };
@@ -100,7 +101,7 @@ pub struct AssembleInputs<'a> {
     /// The founding set, paired and in node-name order.
     pub validators: &'a [Validator],
     /// The pinned box's candidate `tx_io_pk@0` (see [`pinned_box`]).
-    pub founding_tx_io_pk: [u8; 33],
+    pub founding_tx_io_pk: &'a [u8],
     pub registry: Address,
 }
 
@@ -153,6 +154,8 @@ pub async fn assemble(
     inputs: &AssembleInputs<'_>,
     derive: &impl Derivations,
 ) -> anyhow::Result<Assembled> {
+    // Encapsulation checks both the encoded width and the FIPS 203 modulus condition.
+    TxKem::encapsulate(inputs.founding_tx_io_pk).context("invalid founding KEM key")?;
     let genesis: serde_json::Value = serde_json::from_slice(inputs.reth_genesis.bytes())
         .with_context(|| format!("{} is not valid JSON", inputs.reth_genesis.path().display()))?;
     let chain_id = genesis.get("config").and_then(|c| c.get("chainId"));
@@ -247,7 +250,7 @@ pub async fn assemble(
             bootstrap_policy_hash: Sha256::digest(inputs.policy).into(),
             registry: inputs.registry.into_array(),
         },
-        founding_tx_io_pk: inputs.founding_tx_io_pk,
+        founding_tx_io_pk: inputs.founding_tx_io_pk.to_vec(),
     });
     let manifest =
         Manifest::from_json_bytes(rendered).context("the rendered manifest does not parse")?;
@@ -507,10 +510,8 @@ pub async fn run(args: AssembleArgs, config: Option<&Path>) -> anyhow::Result<Ex
     let founding = load_founding_set(&dir, &ips)?;
     let (pinned_name, pinned_record) =
         pinned_box(&founding.records).context("the harvest has no founding box")?;
-    let founding_tx_io_pk: [u8; 33] = hex::decode(&pinned_record.candidate_tx_io_public_key)
-        .ok()
-        .and_then(|bytes| bytes.try_into().ok())
-        .context("the pinned box's candidate_tx_io_public_key is not 33 bytes of hex")?;
+    let founding_tx_io_pk = hex::decode(&pinned_record.candidate_tx_io_public_key)
+        .context("invalid founding key hex")?;
     eprintln!(
         "founding set: {} validator(s) from {}; pinning {pinned_name}'s candidate root_key",
         founding.validators.len(),
@@ -537,7 +538,7 @@ pub async fn run(args: AssembleArgs, config: Option<&Path>) -> anyhow::Result<Ex
             summit_genesis: &Artifact::read(&summit_genesis)?,
             policy: &policy,
             validators: &founding.validators,
-            founding_tx_io_pk,
+            founding_tx_io_pk: &founding_tx_io_pk,
             registry: args.registry,
         },
         &shell_outs,
@@ -591,11 +592,11 @@ pub(crate) mod tests {
     use crate::image::tests::{TAG, local_release, release_files, resum, with_gcp_target};
 
     /// The candidate `tx_io_pk@0` the tests pin.
-    pub(crate) const FOUNDING_TX_IO_PK: [u8; 33] = {
-        let mut pk = [0xef; 33];
-        pk[0] = 0x02;
-        pk
-    };
+    static FOUNDING_TX_IO_PK: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
+        seismic_crypto::pq::TxIoKeypair::well_known()
+            .public_key()
+            .to_vec()
+    });
 
     /// A founding validator entry as `load_founding_set` builds it.
     pub(crate) fn validator() -> Validator {
@@ -730,7 +731,7 @@ pub(crate) mod tests {
                 summit_genesis: &Artifact::read(&authored.summit_genesis).unwrap(),
                 policy,
                 validators: &[validator()],
-                founding_tx_io_pk: FOUNDING_TX_IO_PK,
+                founding_tx_io_pk: &FOUNDING_TX_IO_PK,
                 registry: REGISTRY,
             },
             fake,
@@ -761,7 +762,7 @@ pub(crate) mod tests {
             <[u8; 32]>::from(Sha256::digest(FIXTURE_POLICY))
         );
         assert_eq!(first.manifest.measurements.registry, REGISTRY.into_array());
-        assert_eq!(first.manifest.founding_tx_io_pk, FOUNDING_TX_IO_PK);
+        assert_eq!(first.manifest.founding_tx_io_pk, *FOUNDING_TX_IO_PK);
         assert_eq!(first.policy, FIXTURE_POLICY);
     }
 
@@ -839,7 +840,7 @@ pub(crate) mod tests {
                 summit_genesis: &Artifact::read(&authored.summit_genesis).unwrap(),
                 policy: FIXTURE_POLICY,
                 validators: &[],
-                founding_tx_io_pk: FOUNDING_TX_IO_PK,
+                founding_tx_io_pk: &FOUNDING_TX_IO_PK,
                 registry: REGISTRY,
             },
             &Fake::default(),
@@ -1000,7 +1001,7 @@ pub(crate) mod tests {
                 summit_genesis: &Artifact::read(&net.input_summit_genesis()).unwrap(),
                 policy: FIXTURE_POLICY,
                 validators: &[validator()],
-                founding_tx_io_pk: FOUNDING_TX_IO_PK,
+                founding_tx_io_pk: &FOUNDING_TX_IO_PK,
                 registry: REGISTRY,
             },
             &Fake::default(),
@@ -1093,7 +1094,7 @@ pub(crate) mod tests {
                 summit_genesis: &Artifact::read(&net.input_summit_genesis()).unwrap(),
                 policy: &policy,
                 validators: &[validator()],
-                founding_tx_io_pk: FOUNDING_TX_IO_PK,
+                founding_tx_io_pk: &FOUNDING_TX_IO_PK,
                 registry: REGISTRY,
             },
             &Fake::default(),
@@ -1129,7 +1130,7 @@ pub(crate) mod tests {
             seismic_tee_common::founding::FoundingRecord {
                 node_public_key: "ab".repeat(32),
                 consensus_public_key: "cd".repeat(48),
-                candidate_tx_io_public_key: hex::encode(FOUNDING_TX_IO_PK),
+                candidate_tx_io_public_key: hex::encode(&*FOUNDING_TX_IO_PK),
                 document: serde_json::json!({
                     "harvest_nonce": "11".repeat(32),
                     "node_public_key": "ab".repeat(32),
@@ -1251,7 +1252,7 @@ pub(crate) mod tests {
                     summit_genesis: &Artifact::read(&authored.summit_genesis).unwrap(),
                     policy: FIXTURE_POLICY,
                     validators,
-                    founding_tx_io_pk: FOUNDING_TX_IO_PK,
+                    founding_tx_io_pk: &FOUNDING_TX_IO_PK,
                     registry: REGISTRY,
                 },
                 &Fake::default(),
