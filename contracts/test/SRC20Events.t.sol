@@ -224,6 +224,102 @@ contract SRC20EventsTest is Test {
     }
 
     /*//////////////////////////////////////////////////////////////
+                SELF-TRANSFER: PARTY HAS KEY (ISSUE #256)
+    //////////////////////////////////////////////////////////////*/
+
+    function test_SelfTransferEmitsSingleEncryptedEventWhenPartyHasKey() public {
+        _registerKey(sender);
+
+        bytes32 senderKeyHash = directory.keyHash(sender);
+
+        token.mint(sender, suint256(1e18));
+
+        vm.recordLogs();
+        vm.prank(sender);
+        token.transfer(sender, suint256(1e18));
+
+        Vm.Log[] memory transferLogs = _getTransferLogs();
+        // One event for the single distinct party: two events with the same
+        // key hash (different ciphertexts) would double-count off-chain.
+        assertEq(transferLogs.length, 1);
+        _assertTransferLog(transferLogs[0], sender, sender, senderKeyHash);
+        _assertDecryptsTo(transferLogs[0], sender, 1e18);
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                SELF-TRANSFER: PARTY HAS NO KEY (ISSUE #256)
+    //////////////////////////////////////////////////////////////*/
+
+    function test_SelfTransferEmitsSingleZeroHashEventWhenPartyHasNoKey() public {
+        token.mint(sender, suint256(1e18));
+
+        vm.recordLogs();
+        vm.prank(sender);
+        token.transfer(sender, suint256(1e18));
+
+        Vm.Log[] memory transferLogs = _getTransferLogs();
+        assertEq(transferLogs.length, 1);
+        _assertTransferLog(transferLogs[0], sender, sender, bytes32(0));
+        _assertEncryptedDataEmpty(transferLogs[0]);
+    }
+
+    /*//////////////////////////////////////////////////////////////
+            SELF-TRANSFERFROM: PARTY HAS KEY (ISSUE #256)
+    //////////////////////////////////////////////////////////////*/
+
+    function test_SelfTransferFromEmitsSingleEncryptedEventWhenPartyHasKey() public {
+        _registerKey(sender);
+
+        bytes32 senderKeyHash = directory.keyHash(sender);
+
+        token.mint(sender, suint256(1e18));
+        vm.prank(sender);
+        token.approve(address(this), suint256(1e18));
+
+        vm.recordLogs();
+        token.transferFrom(sender, sender, suint256(1e18));
+
+        Vm.Log[] memory transferLogs = _getTransferLogs();
+        assertEq(transferLogs.length, 1);
+        _assertTransferLog(transferLogs[0], sender, sender, senderKeyHash);
+        _assertDecryptsTo(transferLogs[0], sender, 1e18);
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                    SELF-APPROVE: PARTY HAS KEY (ISSUE #256)
+    //////////////////////////////////////////////////////////////*/
+
+    function test_SelfApproveEmitsSingleEncryptedEventWhenPartyHasKey() public {
+        _registerKey(owner);
+
+        bytes32 ownerKeyHash = directory.keyHash(owner);
+
+        vm.recordLogs();
+        vm.prank(owner);
+        token.approve(owner, suint256(1e18));
+
+        Vm.Log[] memory approvalLogs = _getApprovalLogs();
+        assertEq(approvalLogs.length, 1);
+        _assertApprovalLog(approvalLogs[0], owner, owner, ownerKeyHash);
+        _assertDecryptsTo(approvalLogs[0], owner, 1e18);
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                    SELF-APPROVE: PARTY HAS NO KEY (ISSUE #256)
+    //////////////////////////////////////////////////////////////*/
+
+    function test_SelfApproveEmitsSingleZeroHashEventWhenPartyHasNoKey() public {
+        vm.recordLogs();
+        vm.prank(owner);
+        token.approve(owner, suint256(1e18));
+
+        Vm.Log[] memory approvalLogs = _getApprovalLogs();
+        assertEq(approvalLogs.length, 1);
+        _assertApprovalLog(approvalLogs[0], owner, owner, bytes32(0));
+        _assertEncryptedDataEmpty(approvalLogs[0]);
+    }
+
+    /*//////////////////////////////////////////////////////////////
                     MINT: RECIPIENT HAS KEY
     //////////////////////////////////////////////////////////////*/
 
