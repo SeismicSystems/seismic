@@ -3,6 +3,6 @@ export {
   sanvil,
   localSeismicDevnet,
   createSeismicDevnet,
-} from '@sreact/rainbowkit/chain.ts'
+} from '@sreact/rainbowkit/chain.js'
 
 export type { Chain as RainbowKitChain } from '@rainbow-me/rainbowkit'
