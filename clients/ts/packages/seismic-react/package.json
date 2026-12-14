@@ -23,7 +23,7 @@
   "typesVersions": {
     "*": {
       "rainbowkit": [
-        "./_types/rainbowkit/index.d.ts"
+        "./dist/_types/rainbowkit/index.d.ts"
       ]
     }
   },
@@ -44,7 +44,8 @@
     "build:esm": "BUN_ENV=production bun build src/index.ts src/rainbowkit/index.ts --outdir dist/_esm --target browser --format esm --external react --external wagmi --external @rainbow-me/rainbowkit --external viem --external seismic-viem",
     "build:types": "tsc --project tsconfig.types.json && tsc-alias --project tsconfig.types.json",
     "postbuild": "bun run rimraf ./dist/tsconfig.types.tsbuildinfo",
-    "test": "bun test"
+    "test": "bun test",
+    "test:consumer:types": "tsc --project consumer/tsconfig.json"
   },
   "peerDependencies": {
     "@rainbow-me/rainbowkit": "^2.0.0",
