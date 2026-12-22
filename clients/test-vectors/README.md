@@ -12,7 +12,7 @@ The signatures in the fixture are ECDSA (deterministic, RFC 6979). `signingHash`
 
 ## Provenance
 
-`gas-payment.json` was generated with `seismic-alloy` at git revision `46eceabdd942a5c0153e38369e26bddd23a178cc`, as pinned in `generator.Cargo.toml`, with that revision's `Cargo.lock`.
+The original fixture was generated with `seismic-alloy` at `1cba9e5ed3195e3b4dd40551c22004ddd8f1fbff`. The generator now reproduces all 36 cases byte-for-byte with the revision pinned in `generator.Cargo.toml`, `46eceabdd942a5c0153e38369e26bddd23a178cc`, and that revision’s `Cargo.lock`.
 
 | File | SHA-256 |
 | --- | --- |
