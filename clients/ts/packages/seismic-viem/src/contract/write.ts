@@ -327,6 +327,7 @@ function buildShieldedWriteRequest<
     functionName: _functionName,
     args: _args,
     dataSuffix: _dataSuffix,
+    type: _routingType,
     address,
     account,
     gasPayment,

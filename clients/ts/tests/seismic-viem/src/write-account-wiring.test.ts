@@ -193,11 +193,13 @@ describe('contract shielded writes preserve per-call account and delegations', (
         }),
       async (client: Awaited<ReturnType<typeof makeMockClient>>['client']) =>
         client.writeContract({
+          type: 'seismic',
           account: ecdsa,
           address: TO,
           abi: shieldedAbi,
           functionName: 'setSecret',
           args: [9n],
+          gasPrice: 5n,
           authorizationList: [auth],
         }),
       async (client: Awaited<ReturnType<typeof makeMockClient>>['client']) => {
@@ -207,6 +209,8 @@ describe('contract shielded writes preserve per-call account and delegations', (
           abi: shieldedAbi,
           functionName: 'setSecret',
           args: [9n],
+          maxFeePerGas: 2n,
+          maxPriorityFeePerGas: 1n,
           authorizationList: [auth],
         })
         expect(res.shieldedTx.account).toBe(ecdsa)
