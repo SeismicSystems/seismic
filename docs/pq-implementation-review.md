@@ -73,3 +73,18 @@ Founding CLI → TypeScript primitives → wallet/transport wiring and vectors �
 ## Dependency boundaries
 
 Alloy, REVM, EVM, Foundry and the TEE CLI pin their applicable enclave crates at enclave #316. Peer root transfer runs in the enclave service built from #323. The [#324 test extraction](https://github.com/SeismicSystems/enclave/pull/324) is a follow-up on that tip. EVM and Foundry pin Alloy at `705b927bc`. The [subsequent Alloy commit](https://github.com/SeismicSystems/seismic-alloy/commit/46eceabdd942a5c0153e38369e26bddd23a178cc) changes one provider test. To exercise published pins locally, run Cargo outside the workspace’s sibling path overrides.
+
+## Follow-up PRs from the independent reviews
+
+Read the original layer first, then the follow-up on that repository’s tip. Each follow-up opens with its production, test, manifest and documentation line counts.
+
+| Repository and PR | Production change | Regression tests |
+|---|---|---|
+| [enclave #325](https://github.com/SeismicSystems/enclave/pull/325) | [Check tx-io key width](https://github.com/SeismicSystems/enclave/blob/ef205a11013f663c1694bd4c0469ecf115382250/crates/attestation-rpc/src/lib.rs) | [pq_key.rs](https://github.com/SeismicSystems/enclave/blob/ef205a11013f663c1694bd4c0469ecf115382250/bin/attestation-service/src/harvest/tests/pq_key.rs) |
+| [seismic-alloy #156](https://github.com/SeismicSystems/seismic-alloy/pull/156) | [Choose transaction fees and estimate with the selected signer](https://github.com/SeismicSystems/seismic-alloy/blob/f25d737515252fe0ab6d2e7d11182da65f048dd3/crates/network/src/signed_estimate.rs) | [fillers_tests.rs](https://github.com/SeismicSystems/seismic-alloy/blob/f25d737515252fe0ab6d2e7d11182da65f048dd3/crates/network/src/fillers_tests.rs) |
+| [seismic-foundry #250](https://github.com/SeismicSystems/seismic-foundry/pull/250) | [Rebuild a redacted fork transaction and price shielded broadcasts](https://github.com/SeismicSystems/seismic-foundry/blob/0c5d9e5d501292b2ef46fc3b4a2b149bf95c6662/crates/anvil/src/config/pq_fork.rs) | [seismic_wire_gas.rs](https://github.com/SeismicSystems/seismic-foundry/blob/0c5d9e5d501292b2ef46fc3b4a2b149bf95c6662/crates/forge/tests/cli/seismic_wire_gas.rs) |
+| [seismic #462](https://github.com/SeismicSystems/seismic/pull/462) | [Carry the account and delegation list through shielded writes](https://github.com/SeismicSystems/seismic/blob/2078671398c5fea90c022eaf0e5009233ef10dce/clients/ts/packages/seismic-viem/src/contract/write.ts) | [write-account-wiring.test.ts](https://github.com/SeismicSystems/seismic/blob/2078671398c5fea90c022eaf0e5009233ef10dce/clients/ts/tests/seismic-viem/src/write-account-wiring.test.ts) |
+
+The production REVM handler reads the signed wire calldata when calculating gas for a shielded transaction. The generic signature-gas helper reads the transaction input it receives. Follow the handler when reviewing a decrypted transaction. [REVM implementation](https://github.com/SeismicSystems/seismic-revm/blob/86c155b084526464063c60e975a66a8be0dd4bc9/crates/seismic/src/handler.rs)
+
+The Foundry provider uses a pinned revision of Alloy. To run the combined changes, point downstream pins at the reviewed Alloy revision when integrating the PRs. Hosted client suites that install the published classic node binaries still exercise the earlier wire format.
