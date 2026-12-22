@@ -12,16 +12,16 @@ The signatures in the fixture are ECDSA (deterministic, RFC 6979). `signingHash`
 
 ## Provenance
 
-`gas-payment.json` was generated with `seismic-alloy` at git revision `1cba9e5ed3195e3b4dd40551c22004ddd8f1fbff`, as pinned in `generator.Cargo.toml`, with that revision's `Cargo.lock`.
+`gas-payment.json` was generated with `seismic-alloy` at git revision `46eceabdd942a5c0153e38369e26bddd23a178cc`, as pinned in `generator.Cargo.toml`, with that revision's `Cargo.lock`.
 
 | File | SHA-256 |
 | --- | --- |
-| `gas-payment-generator.rs` | `fbfc42ca3b05b696df56b691939f91471a94062536d7562af91facdfa883b7fd` |
-| `generator.Cargo.toml` | `5b50b02037bcdf58426b0a5c32954c85da84f8781588013481950106f231ca78` |
+| `gas-payment-generator.rs` | `2059d2bbabd80698413ff9cf3e697c2d73934cdb0acd61dcd63e514654ecb2da` |
+| `generator.Cargo.toml` | `2891513d928263f55a11830a2b2048deb99b5d34118d336bff1eb7f30a932b57` |
 | `gas-payment.json` | `946e552865ce90e21658c67a8134aa6d840667aa1db10a10530df25d3d09df17` |
 | `gas-payment-legacy-ecdh.json` | `18e369680d0fe65733605200519237d02f9dcd6a9d42ca6a59ca992a9916ae77` |
 
-The generator also verifies Rust signed-RLP round trips, rejects an encapsulated key of any other width (including the pre-PQ 33 bytes), rejects missing raw/JSON/typed selectors and malformed typed selectors, and checks typed-data decoding and that the EIP-712 digest is the signing hash. Typed data carries only the authorization-list **hash**, not its tuples: decoding alone does not reconstruct a nonempty authorization list. The fixture checks the hash commitment and raw tuples, not live typed-envelope authorization transport.
+The generator also verifies Rust signed-RLP round trips, rejects an encapsulated key of any other width (including the pre-PQ 33 bytes), rejects missing raw/JSON/typed selectors and malformed typed selectors, and checks typed-data decoding and that the EIP-712 digest is the signing hash. Typed data carries only the authorization-list **hash**, not its tuples, so decoding refuses a typed message whose list is nonempty (the rebuilt transaction does not match the committed hash); a client sends such a transaction as signed EIP-2718 bytes instead. The fixture checks the hash commitment and raw tuples, not live typed-envelope authorization transport.
 
 ## Regeneration
 
