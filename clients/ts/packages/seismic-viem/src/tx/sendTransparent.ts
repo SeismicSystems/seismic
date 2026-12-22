@@ -7,7 +7,6 @@ import type {
   SendTransactionReturnType,
   Transport,
 } from 'viem'
-import { parseAccount } from 'viem/accounts'
 import {
   prepareTransactionRequest,
   sendRawTransaction,
@@ -16,6 +15,7 @@ import {
 import { assertRequest, getAction, getTransactionError } from 'viem/utils'
 
 import { isPqAccount } from '@sviem/accounts/pqAccount.ts'
+import { resolveSigningAccount } from '@sviem/accounts/resolveSigningAccount.ts'
 import { isEncryptionAvailable } from '@sviem/actions/encryption.ts'
 import { ShieldedWalletClient } from '@sviem/client.ts'
 import { AccountNotFoundError } from '@sviem/error/account.ts'
@@ -75,7 +75,9 @@ export async function sendTransparentTransaction<
     throw new AccountNotFoundError({
       docsPath: '/docs/actions/wallet/sendTransaction',
     })
-  const account = account_ ? parseAccount(account_) : null
+  const account = account_
+    ? resolveSigningAccount(account_, client.account)
+    : null
 
   try {
     assertRequest(parameters)
@@ -97,14 +99,10 @@ export async function sendTransparentTransaction<
         TAccount,
         SendTransactionRequest<TChain, TChainOverride>,
         TChainOverride
-      >(
-        client,
-        standardParameters as SendTransactionParameters<
-          TChain,
-          TAccount,
-          TChainOverride
-        >
-      )
+      >(client, {
+        ...standardParameters,
+        ...(account ? { account } : {}),
+      } as SendTransactionParameters<TChain, TAccount, TChainOverride>)
     }
 
     // Fill nonce / fees / type using viem, but intentionally skip viem's gas

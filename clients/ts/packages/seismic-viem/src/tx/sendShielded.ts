@@ -7,12 +7,12 @@ import type {
   SendTransactionParameters,
   Transport,
 } from 'viem'
-import { parseAccount } from 'viem/accounts'
 import { prepareTransactionRequest, sendRawTransaction } from 'viem/actions'
 import type { AuthorizationList, SignedAuthorization } from 'viem/experimental'
 import { assertRequest, getAction, getTransactionError } from 'viem/utils'
 
 import { isPqAccount } from '@sviem/accounts/pqAccount.ts'
+import { resolveSigningAccount } from '@sviem/accounts/resolveSigningAccount.ts'
 import { ShieldedWalletClient } from '@sviem/client.ts'
 import {
   AccountNotFoundError,
@@ -167,12 +167,9 @@ export async function sendShieldedTransaction<
       // TODO: link this
       // docsPath: '/docs/actions/wallet/sendSeismicTransaction',
     })
-  // A bare address matching the configured local signer can be signed locally.
-  const account =
-    typeof account_ === 'string' &&
-    account_.toLowerCase() === client.account.address.toLowerCase()
-      ? client.account
-      : account_ && parseAccount(account_)
+  const account = account_
+    ? resolveSigningAccount(account_, client.account)
+    : null
   if (account === null) {
     throw new Error(`Account must not be null to send a Seismic transaction`)
   }
@@ -199,7 +196,7 @@ export async function sendShieldedTransaction<
       account?.type === 'json-rpc'
     ) {
       const metadata = await buildTxSeismicMetadata(client, {
-        account: account_,
+        account,
         nonce,
         to: to!,
         value,
@@ -235,7 +232,7 @@ export async function sendShieldedTransaction<
         gas ??
         (await (async () => {
           const estimateMetadata = await buildTxSeismicMetadata(client, {
-            account: account_,
+            account,
             nonce,
             to: to!,
             value,

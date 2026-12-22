@@ -100,7 +100,7 @@
         "terminate": "^2.8.0",
       },
       "peerDependencies": {
-        "seismic-viem": "^1.1.1",
+        "seismic-viem": "^5.0.0",
         "viem": "2.x",
       },
     },

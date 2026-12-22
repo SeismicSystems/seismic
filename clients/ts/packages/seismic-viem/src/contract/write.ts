@@ -255,7 +255,7 @@ export async function shieldedWriteContractDebug<
   )
   const encryptionNonce = userEncNonce ?? randomEncryptionNonce()
   const metadata = await buildTxSeismicMetadata(client, {
-    account: parameters.account || client.account,
+    account: request.account,
     nonce: request.nonce,
     to: request.to!,
     value: request.value,
@@ -322,16 +322,21 @@ function buildShieldedWriteRequest<
   >,
   plaintextCalldata: Hex
 ): SendSeismicTransactionParameters<TChain, TAccount> {
-  const { address, gas, gasPrice, gasPayment, value, nonce } = parameters
+  const {
+    abi: _abi,
+    functionName: _functionName,
+    args: _args,
+    dataSuffix: _dataSuffix,
+    address,
+    account,
+    gasPayment,
+    ...txOptions
+  } = parameters as WriteContractParameters & { address: Address }
   return {
-    account: client.account,
-    chain: undefined,
+    ...txOptions,
+    account: account ?? client.account,
     to: address,
     data: plaintextCalldata,
-    nonce,
-    value,
-    gas,
-    gasPrice,
     gasPayment: normalizeGasPayment(gasPayment),
-  }
+  } as SendSeismicTransactionParameters<TChain, TAccount>
 }
