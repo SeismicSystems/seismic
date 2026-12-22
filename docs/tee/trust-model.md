@@ -587,11 +587,9 @@ operator that exits keeps the power to sign; it brings its own generation,
 custody, rotation, and recovery story, while the commitment already exists:
 `tx_io_pk` is a binding,
 deterministic function of `root_key`, published for TxSeismic clients anyway.
-Reusing `tx_io` *as* the signing identity would be worse than either option:
-one secp256k1 key doing both ECDH decryption and signing breaks the
-per-purpose domain separation the key schedule enforces everywhere, and
-`tx_io_sk` is the most-exposed network key — every node's reth holds it for
-its process lifetime. If handshake ergonomics ever justify the identity key,
+A signing identity would need its own key-schedule purpose. The tx-io key
+is an ML-KEM decapsulation key, and every node’s reth holds it for its
+process lifetime. If handshake ergonomics ever justify the identity key,
 it arrives as a new custodian method, not a redesign.
 
 **Public reads trusted through the data, not the transport** ([accepted
