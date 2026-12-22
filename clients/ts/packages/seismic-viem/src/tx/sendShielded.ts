@@ -7,7 +7,11 @@ import type {
   SendTransactionParameters,
   Transport,
 } from 'viem'
-import { prepareTransactionRequest, sendRawTransaction } from 'viem/actions'
+import {
+  defaultPrepareTransactionRequestParameters,
+  prepareTransactionRequest,
+  sendRawTransaction,
+} from 'viem/actions'
 import type { AuthorizationList, SignedAuthorization } from 'viem/experimental'
 import { assertRequest, getAction, getTransactionError } from 'viem/utils'
 
@@ -272,8 +276,7 @@ export async function sendShieldedTransaction<
           })
         })())
 
-      // Fill remaining fee fields via prepareTransactionRequest.
-      // Gas is already resolved so viem won't call eth_estimateGas.
+      // A 0x4A write uses the gas price resolved above even when it carries delegations.
       const prepRequest = {
         accessList,
         authorizationList,
@@ -291,6 +294,9 @@ export async function sendShieldedTransaction<
         to,
         value,
         ...rest,
+        parameters: defaultPrepareTransactionRequestParameters.filter(
+          (field) => field !== 'fees'
+        ),
       } as any
 
       const viemPreparedTx = (await prepareTransactionRequest(
