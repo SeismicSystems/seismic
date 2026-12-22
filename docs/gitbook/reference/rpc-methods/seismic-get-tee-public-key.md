@@ -4,7 +4,7 @@ icon: key
 
 # seismic\_getTeePublicKey
 
-Returns the TEE's encryption public key. This is the first step in building a [Seismic transaction](../seismic-transaction/README.md) — clients use this public key with their own ephemeral key to derive a shared AES encryption key via ECDH.
+Returns the TEE’s current transaction encryption key. On a PQ network the client encapsulates to this ML-KEM-768 public key and puts the resulting ciphertext in the transaction’s `encapsulatedKey` field. [Calldata encryption](../../clients/typescript/viem/encryption.md)
 
 ## Parameters
 
@@ -14,12 +14,14 @@ None.
 
 | Field  | Type     | Description                                            |
 | ------ | -------- | ------------------------------------------------------ |
-| result | hex string (33 bytes) | Compressed secp256k1 public key |
+| result | hex string (1,184 bytes) | ML-KEM-768 encapsulation key |
 
 ## Example Request
 
+Set `RPC_URL` to your PQ node’s endpoint.
+
 ```bash
-curl -X POST https://testnet-1.seismictest.net/rpc \
+curl -X POST "$RPC_URL" \
   -H "Content-Type: application/json" \
   -d '{
     "jsonrpc": "2.0",
@@ -29,21 +31,12 @@ curl -X POST https://testnet-1.seismictest.net/rpc \
   }'
 ```
 
-## Example Response
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 1,
-  "result": "028e76821eb4d77fd30223ca971c49738eb5b5b71eabe93f96b348fdce788ae5a0"
-}
-```
+The result contains the complete key encoded as `0x` followed by 2,368 hexadecimal digits. Earlier nodes returned a 33-byte compressed secp256k1 public key.
 
 ## Related
 
 * [The Seismic Transaction](../seismic-transaction/README.md) — how this key is used in transaction encryption
 * [Encryption (seismic-viem)](../../clients/typescript/viem/encryption.md) — client-side key exchange
-* [ECDH Precompile](../precompiles/ecdh.md) — on-chain ECDH
 
 ## Try It
 

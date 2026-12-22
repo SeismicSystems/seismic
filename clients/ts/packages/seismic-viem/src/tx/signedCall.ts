@@ -155,10 +155,13 @@ export type SignedCall<chain extends Chain | undefined> = (
 
 const prepareAccount = (
   paramsAccount: Account | Address,
-  clientAccount: Account
+  clientAccount: Account | undefined
 ): Account => {
   const account = parseAccount(paramsAccount)
-  if (account.address === clientAccount.address) {
+  if (
+    clientAccount &&
+    account.address.toLowerCase() === clientAccount.address.toLowerCase()
+  ) {
     // if they put in an address, and it matches their local account,
     // then we should use their local account because they can sign for it right here
     return clientAccount
@@ -270,7 +273,7 @@ export async function signedCall<
         reason: 'Invoked signedCall without an address',
       })
     }
-    if (fromAddress !== client.account?.address) {
+    if (fromAddress.toLowerCase() !== client.account?.address.toLowerCase()) {
       throw new SignedCallError({
         // TODO: link this
         // docsPath: 'docs/actions/public/signedCall',

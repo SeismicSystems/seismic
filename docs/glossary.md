@@ -47,11 +47,11 @@ See the [Opcodes reference](gitbook/reference/opcodes.md) for details.
 
 ## TxSeismic
 
-Transaction type ID `74` (0x4A). Standard EVM transaction with encrypted calldata. Encryption uses ECDH + AEAD. Additional fields:
+Transaction type ID `74` (0x4A). Standard EVM transaction with encrypted calldata. PQ networks use ML-KEM-768 and AES-256-GCM. Additional fields:
 
 ```rust
 struct TxSeismicElements {
-    encryption_pubkey: PublicKey,  // 33-byte compressed secp256k1
+    encapsulated_key: Bytes,      // ML-KEM-768 ciphertext (1,088 bytes)
     encryption_nonce: U96,        // AEAD nonce (12 bytes)
     message_version: u8,
     recent_block_hash: B256,      // prevents replay across forks
@@ -60,7 +60,7 @@ struct TxSeismicElements {
 }
 ```
 
-Defined in seismic-alloy, consumed by seismic-evm, seismic-reth, and seismic-foundry. See [The Seismic Transaction](gitbook/reference/seismic-transaction/README.md) for the encryption scheme and transaction lifecycle.
+Defined in seismic-alloy, consumed by seismic-evm, seismic-reth, and seismic-foundry. See the [PQ encryption reference](gitbook/clients/typescript/viem/encryption.md) for the request and response formats.
 
 ## TEE Integration
 
