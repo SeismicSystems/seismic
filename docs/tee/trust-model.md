@@ -218,8 +218,8 @@ finalized header and one branch.
 | Quote | `report_data` binds |
 | --- | --- |
 | harvest | nonce, summit pubkeys |
-| root-key request | `network_id`, nonce, requester ephemeral key |
-| root-key response | `network_id`, nonce, responder ephemeral key, wrapped key |
+| root-key request | `network_id`, nonce, requester ML-KEM-768 encapsulation key |
+| root-key response | the request binding, KEM ciphertext, wrapped key |
 | deploy verification | `network_id`, nonce |
 | tx-io evidence | `network_id`, `tx_io_pk`, epoch |
 
@@ -270,7 +270,7 @@ in a single validator's lifecycle:
 |  | stake for a seat | does a validator seat imply TEE custody of its keys | at founding, the harvest quote binds both pubkeys to the measured guest; post-genesis, the deposit path registers keys with no hardware binding | open |
 |  | receive a snapshot at a resync | is this state the canonical network's | its state root, against a finalized header. `K_snap` keeps the snapshot confidential, but any holder of `root_key`, a revoked one included, can produce one that decrypts, so decrypting proves nothing about which state it holds | designed; the purpose is ungranted and no process serves it |
 | Client | submit a TxSeismic | is this `tx_io_pk` this network's recipient key | epoch 0: the pin — hash the manifest against a pinned `network_id` and compare `tx_io_pk@0`, with no quote verification; later epochs: a record signed by the validator set, checked by a light client | epoch 0: the pin is built, the SDK check is [SEI-646](https://linear.app/seismic-systems/issue/SEI-646); later epochs open — today the SDKs trust whichever RPC they ask |
-|  | read shielded state — a signed read | did the response come from the network, unread on the way | `tx_io_pk`, as for a TxSeismic: the request is encrypted to it, and the response under a key from the same ECDH ([`TxResponse`](../key-schedule.md#layer-2--ecdh-shared-secrets)), so only a holder of `root_key` reads the one or produces the other. It says nothing about which head the node answered from | shipped; the anchor is the row above's, with its gaps |
+|  | read shielded state — a signed read | did the response come from the network, unread on the way | `tx_io_pk`, as for a TxSeismic: the request is encrypted to it, and the response under a key from the same KEM shared secret ([`TxResponse`](../key-schedule.md#layer-2--ecdh-shared-secrets)), so only a holder of `root_key` reads the one or produces the other. It says nothing about which head the node answered from | shipped; the anchor is the row above's, with its gaps |
 |  | read public state | is this response the chain's | today, the RPC it asks: TLS authenticates the name, which the operator controls ([clients of the public RPC](networking.md#clients-and-the-operator)); later, finalized heads checked by a light client | today the RPC is trusted; the light client is open ([Key records & light clients](https://linear.app/seismic-systems/project/key-records-and-light-clients-9a17291b5b1c)) |
 | Governance | change the accepted measurement set | is the change authorized | the registry admin seeded in genesis storage | a development key today; the mainnet admin is open |
 |  | rotate `root_key` to fresh entropy | is the rotation authorized, and does the successor chain to the key it replaces | undecided — the candidates are the registry admin and a consensus event, and a post-recovery rotation is the security council's, authorized by the recovery ceremony itself; a published chain of wraps links each version to its predecessor, which is continuity, not authenticity: two holders can each wrap a different successor, and both chains verify. Authenticity needs an anchor `network_id` commits to; the direction is a record signed by the validator set, with the epoch-0 pin as its base case | open, and prerequisite to any nonzero purpose-key epoch |
@@ -317,21 +317,22 @@ the member it asks verifies that evidence and acts on the result.
 | Relying party | A client that appraises the quote over `tx_io_pk`. |
 
 **Key exchange: Noise patterns ([the Noise spec](https://noiseprotocol.org/noise.html)).**
-Both encrypted flows use one primitive stack: secp256k1 ECDH, HKDF-SHA256, and
-AES-256-GCM.
+Both encrypted flows use one primitive stack: ML-KEM-768, HKDF-SHA256, and
+AES-256-GCM. The Noise names below describe the message pattern; a KEM
+encapsulation stands where Noise has a Diffie-Hellman.
 
 - **Client to network: Noise N.** The client knows `tx_io_pk` from its attested
-  evidence (`<- s`) and encrypts to it (`-> e, es`). Its `e` is the SDK
-  provider's keypair, minted once per provider. A signed read's response comes
-  back under a second key from the same ECDH, so a response that decrypts
+  evidence (`<- s`) and encapsulates a fresh secret to it, once per SDK
+  client. A signed read's response comes back under a second key from the
+  same shared secret, so a response that decrypts
   came from a holder of `root_key`
   ([the key schedule](../key-schedule.md#layer-2--ecdh-shared-secrets)).
-- **Root-key handshake: Noise NN, with `network_id` as the prologue.** The
-  joiner sends `-> e`. The member answers `<- e, ee`, with `root_key` as the
-  encrypted payload. Each side's TDX quote carries a hash over the transcript
-  fields in its `report_data`. This is Noise's channel binding, which makes the
-  handshake SIGMA-style: an ephemeral DH, authenticated by signatures over the
-  transcript.
+- **Root-key handshake: one KEM round, with `network_id` bound into the
+  request.** The joiner sends a fresh single-use ML-KEM-768 encapsulation key.
+  The member encapsulates to it and answers with the KEM ciphertext and
+  `root_key` as the encrypted payload. Each side's TDX quote carries a hash
+  over the transcript fields in its `report_data`, so the exchange is
+  authenticated by signatures over the transcript, SIGMA-style.
   The member appraises the joiner against live policy. The joiner checks that
   the member is a genuine TDX guest bound to this transcript, and its custodian
   checks the delivered key against [the root-key

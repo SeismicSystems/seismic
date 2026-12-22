@@ -290,7 +290,7 @@ one-directional, with the responder still attesting the joiner.
 ## Per-purpose keys
 
 The custodian derives a key per purpose and per epoch, and hands the derived key
-to its caller in plaintext. reth fetches the tx-io keypair and the RNG input
+to its caller in plaintext. reth fetches the tx-io key seed and the RNG input
 material once at startup and holds them for its process lifetime.
 
 **Epochs are parametric in the API and fixed at 0.** There is no periodic
@@ -331,7 +331,7 @@ and the volume_key unlocks the data](diagrams/key-families.svg)
 
 | Key | Family | Lives | Anchored by |
 | --- | --- | --- | --- |
-| tx-io secp256k1 | network-shared | derived in the custodian, held by reth for its process lifetime | the manifest's `founding_tx_io_pk` at epoch 0; a TDX quote over `(network_id, tx_io_pk, epoch)`, served by `getTxIoAttestationEvidence` |
+| tx-io ML-KEM-768 | network-shared | derived in the custodian, held by reth for its process lifetime | the manifest's `founding_tx_io_pk` at epoch 0; a TDX quote over `(network_id, tx_io_pk, epoch)`, served by `getTxIoAttestationEvidence` |
 | RNG precompile input material | network-shared | derived in the custodian, held by reth | consensus: the precompile's outputs are in the chain |
 | snapshot AES-256-GCM (`K_snap`) | network-shared | derivable, held by nothing today | transitively by `root_key` |
 | LUKS unlock key (`storage_key`) | network-shared | derived per boot, handed over on tmpfs, then shredded | transitively by `root_key` |
