@@ -39,7 +39,7 @@
     "@scure/bip39": "1.5.4"
   },
   "peerDependencies": {
-    "viem": "2.x"
+    "viem": "~2.23.12"
   },
   "devDependencies": {},
   "license": "MIT",
