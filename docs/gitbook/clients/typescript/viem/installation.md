@@ -12,6 +12,8 @@ icon: download
 | Node.js     | 20.19+  | LTS recommended; install via [nvm](https://github.com/nvm-sh/nvm) or [nodejs.org](https://nodejs.org/) |
 | viem        | 2.x     | Peer dependency -- installed alongside seismic-viem                                                    |
 
+Use viem `~2.23.12` with this SDK. This range includes the [EIP-7702 RPC quantity fix](https://github.com/wevm/viem/pull/3455) and retains the `contractAddress` authorization field that Seismic uses. Newer minor versions changed the authorization API.
+
 ## Install
 
 Install `seismic-viem` alongside its `viem` peer dependency using your preferred package manager:
@@ -20,7 +22,7 @@ Install `seismic-viem` alongside its `viem` peer dependency using your preferred
 {% tab title="npm" %}
 
 ```bash
-npm install seismic-viem viem
+npm install seismic-viem viem@~2.23.12
 ```
 
 {% endtab %}
@@ -28,7 +30,7 @@ npm install seismic-viem viem
 {% tab title="yarn" %}
 
 ```bash
-yarn add seismic-viem viem
+yarn add seismic-viem viem@~2.23.12
 ```
 
 {% endtab %}
@@ -36,7 +38,7 @@ yarn add seismic-viem viem
 {% tab title="pnpm" %}
 
 ```bash
-pnpm add seismic-viem viem
+pnpm add seismic-viem viem@~2.23.12
 ```
 
 {% endtab %}
@@ -44,7 +46,7 @@ pnpm add seismic-viem viem
 {% tab title="bun" %}
 
 ```bash
-bun add seismic-viem viem
+bun add seismic-viem viem@~2.23.12
 ```
 
 {% endtab %}
@@ -56,7 +58,7 @@ bun add seismic-viem viem
 
 | Package | Version | Role                                                    |
 | ------- | ------- | ------------------------------------------------------- |
-| `viem`  | 2.x     | Core Ethereum client library (transports, chains, ABIs) |
+| `viem`  | `~2.23.12` | Core Ethereum client library (transports, chains, ABIs) |
 
 The following cryptographic libraries are bundled internally and do **not** need to be installed separately:
 
@@ -91,7 +93,7 @@ Create a new project and verify the installation:
 ```bash
 mkdir my-seismic-app && cd my-seismic-app
 npm init -y
-npm install seismic-viem viem
+npm install seismic-viem viem@~2.23.12
 ```
 
 Create `index.ts`:
@@ -144,11 +146,11 @@ All exported types, interfaces, and function signatures are fully typed. Your ed
 
 ### Peer Dependency Warning
 
-If you see a peer dependency warning for `viem`, ensure you have viem 2.x installed:
+If you see a peer dependency warning for `viem`, ensure you have a compatible 2.23.x patch installed:
 
 ```bash
 npm ls viem
-# Should show viem@2.x.x
+# Should show viem@2.23.12 or a later 2.23.x patch
 ```
 
 ### Node.js Version
