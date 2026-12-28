@@ -10,7 +10,7 @@ icon: plug
 Low-level TypeScript SDK for [Seismic](https://seismic.systems), built on [viem](https://viem.sh/) 2.x. Provides shielded public and wallet clients, encrypted contract interactions, signed reads, chain configs, and precompile access. This is the foundation that [seismic-react](../react/README.md) builds upon.
 
 ```bash
-npm install seismic-viem viem
+npm install seismic-viem viem@~2.23.12
 ```
 
 ## Quick Example
