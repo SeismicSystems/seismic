@@ -105,6 +105,27 @@ function transaction(
   }
 }
 
+test('RPC authorization scalars use minimal hex quantities', () => {
+  const authorizationList = [
+    {
+      chainId: 5124,
+      contractAddress: signer.address,
+      nonce: 0,
+      yParity: 0,
+      r: toHex(1n, { size: 32 }),
+      s: toHex(16n, { size: 32 }),
+    },
+  ]
+  const format = seismicChainFormatters.transactionRequest.format
+  const expected = {
+    authorizationList: [{ address: signer.address, r: '0x1', s: '0x10' }],
+  }
+  expect(
+    format({ ...transaction(fixture.vectors[0]), authorizationList })
+  ).toMatchObject(expected)
+  expect(format({ type: 'eip7702', authorizationList })).toMatchObject(expected)
+})
+
 const choices: GasPayment[] = [
   { type: 'auto' },
   { type: 'native' },
