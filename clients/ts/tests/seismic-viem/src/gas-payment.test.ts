@@ -106,10 +106,11 @@ function transaction(
 }
 
 test('RPC authorization scalars use minimal hex quantities', () => {
+  const address = '0x2222222222222222222222222222222222222222' as const
   const authorizationList = [
     {
       chainId: 5124,
-      contractAddress: signer.address,
+      contractAddress: address,
       nonce: 0,
       yParity: 0,
       r: toHex(1n, { size: 32 }),
@@ -118,7 +119,7 @@ test('RPC authorization scalars use minimal hex quantities', () => {
   ]
   const format = seismicChainFormatters.transactionRequest.format
   const expected = {
-    authorizationList: [{ address: signer.address, r: '0x1', s: '0x10' }],
+    authorizationList: [{ address, r: '0x1', s: '0x10' }],
   }
   expect(
     format({ ...transaction(fixture.vectors[0]), authorizationList })
