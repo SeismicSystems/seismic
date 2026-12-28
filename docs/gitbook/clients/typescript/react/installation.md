@@ -49,7 +49,7 @@ bun add seismic-react
 Install all required peer dependencies:
 
 ```bash
-npm install react wagmi viem seismic-viem @tanstack/react-query
+npm install react wagmi viem@~2.23.12 seismic-viem @tanstack/react-query
 ```
 
 {% hint style="info" %}
