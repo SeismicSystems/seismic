@@ -1,12 +1,7 @@
 // RPC boundary helpers for Seismic txs. This module adapts the canonical
 // in-memory Seismic tx/request shape to viem/JSON-RPC formatting, including the
 // auth-list `contractAddress` -> RPC `address` translation.
-import {
-  defineBlock,
-  defineTransaction,
-  formatTransactionRequest,
-  toHex,
-} from 'viem'
+import { defineBlock, defineTransaction, formatTransactionRequest } from 'viem'
 import type {
   BlockIdentifier,
   BlockNumber,
@@ -15,7 +10,6 @@ import type {
   ExactPartial,
   RpcSchema,
   RpcStateOverride,
-  TransactionRequestEIP7702,
 } from 'viem'
 
 import {
@@ -69,24 +63,6 @@ const hasSeismicFields = (request: SeismicTransactionRequest) => {
   )
 }
 
-const formatAuthorizationList = (
-  authorizationList: NonNullable<TransactionRequestEIP7702['authorizationList']>
-) =>
-  authorizationList.map((authorization) => ({
-    address: authorization.contractAddress,
-    r: authorization.r,
-    s: authorization.s,
-    chainId: toHex(authorization.chainId),
-    nonce: toHex(authorization.nonce),
-    ...(typeof authorization.yParity !== 'undefined'
-      ? { yParity: toHex(authorization.yParity) }
-      : {}),
-    ...(typeof authorization.v !== 'undefined' &&
-    typeof authorization.yParity === 'undefined'
-      ? { v: toHex(authorization.v) }
-      : {}),
-  }))
-
 const formatSeismicRpcRequest = (request: SeismicTransactionRequest) => {
   if (request.type === 'seismic') {
     const { authorizationList, ...legacyCompatibleRequest } = request
@@ -97,9 +73,7 @@ const formatSeismicRpcRequest = (request: SeismicTransactionRequest) => {
     return {
       ...seismicFmt,
       type: SEISMIC_TX_TYPE,
-      ...(authorizationList
-        ? { authorizationList: formatAuthorizationList(authorizationList) }
-        : {}),
+      ...formatTransactionRequest({ authorizationList }),
     }
   }
 
