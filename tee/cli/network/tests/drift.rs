@@ -49,7 +49,7 @@ fn committed_manifests_are_the_renderers_bytes() {
         let committed = std::fs::read(dir.manifest()).unwrap();
         let parsed = seismic_manifest::NetworkManifestV1::from_json_bytes(&committed).unwrap();
         assert_eq!(
-            render(&parsed),
+            render(&parsed).unwrap(),
             committed,
             "{} is not its own rendering",
             dir.manifest().display()
