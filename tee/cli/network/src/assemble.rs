@@ -594,6 +594,7 @@ pub(crate) mod tests {
     /// The candidate `tx_io_pk@0` the tests pin.
     static FOUNDING_TX_IO_PK: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
         seismic_crypto::pq::TxIoKeypair::well_known()
+            .expect("public test fixture")
             .public_key()
             .to_vec()
     });
