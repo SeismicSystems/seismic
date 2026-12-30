@@ -251,7 +251,8 @@ pub async fn assemble(
             registry: inputs.registry.into_array(),
         },
         founding_tx_io_pk: inputs.founding_tx_io_pk.to_vec(),
-    });
+    })
+    .context("render network manifest")?;
     let manifest =
         Manifest::from_json_bytes(rendered).context("the rendered manifest does not parse")?;
 
