@@ -12,12 +12,12 @@ The signatures in the fixture are ECDSA (deterministic, RFC 6979). `signingHash`
 
 ## Provenance
 
-The original fixture was generated with `seismic-alloy` at `1cba9e5ed3195e3b4dd40551c22004ddd8f1fbff`. The generator now reproduces all 36 cases byte-for-byte with the revision pinned in `generator.Cargo.toml`, `d56ddd22e2f6da25e688747beefa000260adcaa1`, and that revision’s `Cargo.lock`.
+The original fixture was generated with `seismic-alloy` at `1cba9e5ed3195e3b4dd40551c22004ddd8f1fbff`. The generator now reproduces all 36 cases byte-for-byte with the revision pinned in `generator.Cargo.toml`, `0e74199ece3bfe6634318d0c739783a74399a7fc`, and that revision’s `Cargo.lock`.
 
 | File | SHA-256 |
 | --- | --- |
 | `gas-payment-generator.rs` | `2059d2bbabd80698413ff9cf3e697c2d73934cdb0acd61dcd63e514654ecb2da` |
-| `generator.Cargo.toml` | `38f3213573a2a3e7078643553f28fb16173ffb125b49b9bd1132a98c201ebbf4` |
+| `generator.Cargo.toml` | `e4a5d024b8733b51de0863cd76b1c944e7fd95bb48b61364c71f24c23162c2d1` |
 | `gas-payment.json` | `946e552865ce90e21658c67a8134aa6d840667aa1db10a10530df25d3d09df17` |
 | `gas-payment-legacy-ecdh.json` | `18e369680d0fe65733605200519237d02f9dcd6a9d42ca6a59ca992a9916ae77` |
 
