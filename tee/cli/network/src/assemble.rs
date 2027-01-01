@@ -48,7 +48,7 @@ use anyhow::{Context as _, bail};
 use clap::Args;
 use seismic_crypto::pq::{Kem, TxKem};
 use seismic_manifest::{
-    EthManifest, MeasurementsManifest, NetworkManifestV1, SummitManifest, render,
+    EthManifest, MeasurementsManifest, NetworkManifestV1, SummitManifest, TxIoPublicKey, render,
 };
 use seismic_measurement_admission::promote_measurements;
 use seismic_tee_common::founding::{
@@ -101,7 +101,7 @@ pub struct AssembleInputs<'a> {
     /// The founding set, paired and in node-name order.
     pub validators: &'a [Validator],
     /// The pinned box's candidate `tx_io_pk@0` (see [`pinned_box`]).
-    pub founding_tx_io_pk: &'a [u8],
+    pub founding_tx_io_pk: &'a TxIoPublicKey,
     pub registry: Address,
 }
 
@@ -250,7 +250,7 @@ pub async fn assemble(
             bootstrap_policy_hash: Sha256::digest(inputs.policy).into(),
             registry: inputs.registry.into_array(),
         },
-        founding_tx_io_pk: inputs.founding_tx_io_pk.to_vec(),
+        founding_tx_io_pk: inputs.founding_tx_io_pk.clone(),
     })
     .context("render network manifest")?;
     let manifest =
@@ -513,6 +513,7 @@ pub async fn run(args: AssembleArgs, config: Option<&Path>) -> anyhow::Result<Ex
         pinned_box(&founding.records).context("the harvest has no founding box")?;
     let founding_tx_io_pk = hex::decode(&pinned_record.candidate_tx_io_public_key)
         .context("invalid founding key hex")?;
+    let founding_tx_io_pk = TxIoPublicKey::try_from(founding_tx_io_pk.as_slice())?;
     eprintln!(
         "founding set: {} validator(s) from {}; pinning {pinned_name}'s candidate root_key",
         founding.validators.len(),
@@ -593,11 +594,10 @@ pub(crate) mod tests {
     use crate::image::tests::{TAG, local_release, release_files, resum, with_gcp_target};
 
     /// The candidate `tx_io_pk@0` the tests pin.
-    static FOUNDING_TX_IO_PK: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
+    static FOUNDING_TX_IO_PK: std::sync::LazyLock<TxIoPublicKey> = std::sync::LazyLock::new(|| {
         seismic_crypto::pq::TxIoKeypair::well_known()
             .expect("public test fixture")
-            .public_key()
-            .to_vec()
+            .into_public_key()
     });
 
     /// A founding validator entry as `load_founding_set` builds it.
@@ -764,7 +764,10 @@ pub(crate) mod tests {
             <[u8; 32]>::from(Sha256::digest(FIXTURE_POLICY))
         );
         assert_eq!(first.manifest.measurements.registry, REGISTRY.into_array());
-        assert_eq!(first.manifest.founding_tx_io_pk, *FOUNDING_TX_IO_PK);
+        assert_eq!(
+            first.manifest.founding_tx_io_pk.as_ref(),
+            FOUNDING_TX_IO_PK.as_ref()
+        );
         assert_eq!(first.policy, FIXTURE_POLICY);
     }
 

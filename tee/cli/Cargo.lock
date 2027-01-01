@@ -5476,10 +5476,11 @@ dependencies = [
 [[package]]
 name = "seismic-attestation"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=1e4465459842077b99799d04c7c340c9b6bdebab#1e4465459842077b99799d04c7c340c9b6bdebab"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=44cdf4d39829a3b56a5d169d4b835f3a1c2c7203#44cdf4d39829a3b56a5d169d4b835f3a1c2c7203"
 dependencies = [
  "attestation",
  "hex",
+ "seismic-key-types",
  "seismic-network-manifest",
  "serde",
  "serde_json",
@@ -5491,7 +5492,7 @@ dependencies = [
 [[package]]
 name = "seismic-attestation-rpc"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=1e4465459842077b99799d04c7c340c9b6bdebab#1e4465459842077b99799d04c7c340c9b6bdebab"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=44cdf4d39829a3b56a5d169d4b835f3a1c2c7203#44cdf4d39829a3b56a5d169d4b835f3a1c2c7203"
 dependencies = [
  "jsonrpsee",
  "secp256k1 0.30.0",
@@ -5502,7 +5503,7 @@ dependencies = [
 [[package]]
 name = "seismic-crypto"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=1e4465459842077b99799d04c7c340c9b6bdebab#1e4465459842077b99799d04c7c340c9b6bdebab"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=44cdf4d39829a3b56a5d169d4b835f3a1c2c7203#44cdf4d39829a3b56a5d169d4b835f3a1c2c7203"
 dependencies = [
  "aes-gcm",
  "aws-lc-rs",
@@ -5511,6 +5512,7 @@ dependencies = [
  "hkdf",
  "rand 0.9.5",
  "secp256k1 0.30.0",
+ "seismic-key-types",
  "sha2 0.10.9",
  "subtle",
  "thiserror 2.0.20",
@@ -5518,9 +5520,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "seismic-key-types"
+version = "0.1.0"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=44cdf4d39829a3b56a5d169d4b835f3a1c2c7203#44cdf4d39829a3b56a5d169d4b835f3a1c2c7203"
+dependencies = [
+ "serde",
+ "serde_bytes",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "seismic-manifest"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=1e4465459842077b99799d04c7c340c9b6bdebab#1e4465459842077b99799d04c7c340c9b6bdebab"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=44cdf4d39829a3b56a5d169d4b835f3a1c2c7203#44cdf4d39829a3b56a5d169d4b835f3a1c2c7203"
 dependencies = [
  "hex",
  "seismic-network-manifest",
@@ -5530,7 +5542,7 @@ dependencies = [
 [[package]]
 name = "seismic-measurement-admission"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=1e4465459842077b99799d04c7c340c9b6bdebab#1e4465459842077b99799d04c7c340c9b6bdebab"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=44cdf4d39829a3b56a5d169d4b835f3a1c2c7203#44cdf4d39829a3b56a5d169d4b835f3a1c2c7203"
 dependencies = [
  "alloy-contract",
  "alloy-primitives",
@@ -5545,7 +5557,7 @@ dependencies = [
 [[package]]
 name = "seismic-measurement-registry-client"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=1e4465459842077b99799d04c7c340c9b6bdebab#1e4465459842077b99799d04c7c340c9b6bdebab"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=44cdf4d39829a3b56a5d169d4b835f3a1c2c7203#44cdf4d39829a3b56a5d169d4b835f3a1c2c7203"
 dependencies = [
  "alloy-contract",
  "alloy-primitives",
@@ -5555,9 +5567,10 @@ dependencies = [
 [[package]]
 name = "seismic-network-manifest"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=1e4465459842077b99799d04c7c340c9b6bdebab#1e4465459842077b99799d04c7c340c9b6bdebab"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=44cdf4d39829a3b56a5d169d4b835f3a1c2c7203#44cdf4d39829a3b56a5d169d4b835f3a1c2c7203"
 dependencies = [
  "hex",
+ "seismic-key-types",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5692,7 +5705,7 @@ dependencies = [
 [[package]]
 name = "seismic-verify-quote"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=1e4465459842077b99799d04c7c340c9b6bdebab#1e4465459842077b99799d04c7c340c9b6bdebab"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=44cdf4d39829a3b56a5d169d4b835f3a1c2c7203#44cdf4d39829a3b56a5d169d4b835f3a1c2c7203"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6299,7 +6312,7 @@ dependencies = [
 [[package]]
 name = "tdx-init-config"
 version = "0.1.0"
-source = "git+https://github.com/SeismicSystems/enclave.git?rev=1e4465459842077b99799d04c7c340c9b6bdebab#1e4465459842077b99799d04c7c340c9b6bdebab"
+source = "git+https://github.com/SeismicSystems/enclave.git?rev=44cdf4d39829a3b56a5d169d4b835f3a1c2c7203#44cdf4d39829a3b56a5d169d4b835f3a1c2c7203"
 dependencies = [
  "base64 0.22.1",
  "seismic-network-manifest",
