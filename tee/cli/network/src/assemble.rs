@@ -594,11 +594,10 @@ pub(crate) mod tests {
     use crate::image::tests::{TAG, local_release, release_files, resum, with_gcp_target};
 
     /// The candidate `tx_io_pk@0` the tests pin.
-    static FOUNDING_TX_IO_PK: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
+    static FOUNDING_TX_IO_PK: std::sync::LazyLock<TxIoPublicKey> = std::sync::LazyLock::new(|| {
         seismic_crypto::pq::TxIoKeypair::well_known()
             .expect("public test fixture")
-            .public_key()
-            .to_vec()
+            .into_public_key()
     });
 
     /// A founding validator entry as `load_founding_set` builds it.
@@ -765,7 +764,10 @@ pub(crate) mod tests {
             <[u8; 32]>::from(Sha256::digest(FIXTURE_POLICY))
         );
         assert_eq!(first.manifest.measurements.registry, REGISTRY.into_array());
-        assert_eq!(first.manifest.founding_tx_io_pk, *FOUNDING_TX_IO_PK);
+        assert_eq!(
+            first.manifest.founding_tx_io_pk.as_ref(),
+            FOUNDING_TX_IO_PK.as_ref()
+        );
         assert_eq!(first.policy, FIXTURE_POLICY);
     }
 
