@@ -797,7 +797,7 @@ fn founding_records(
             "no harvested box's candidate is the manifest's founding_tx_io_pk ({}): the manifest \
              was not assembled from the harvest in {}. Nothing was sent. Re-run `seismic-tee \
              network assemble` over this harvest, or re-found.",
-            hex_0x(&manifest.founding_tx_io_pk),
+            hex_0x(manifest.founding_tx_io_pk.as_ref()),
             dir.harvest().display()
         );
     }

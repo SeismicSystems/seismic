@@ -271,7 +271,7 @@ pub fn audit_founding(dir: &NetworkDir, record: Option<&str>) -> anyhow::Result<
             "{}: founding_tx_io_pk {} is no archived record's candidate — no archived quote \
              proves the network's root_key was minted in a measured box",
             manifest_path.display(),
-            hex_0x(&manifest.founding_tx_io_pk),
+            hex_0x(manifest.founding_tx_io_pk.as_ref()),
         );
     }
 
