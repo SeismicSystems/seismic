@@ -48,7 +48,7 @@ use anyhow::{Context as _, bail};
 use clap::Args;
 use seismic_crypto::pq::{Kem, TxKem};
 use seismic_manifest::{
-    EthManifest, MeasurementsManifest, NetworkManifestV1, SummitManifest, render,
+    EthManifest, MeasurementsManifest, NetworkManifestV1, SummitManifest, TxIoPublicKey, render,
 };
 use seismic_measurement_admission::promote_measurements;
 use seismic_tee_common::founding::{
@@ -101,7 +101,7 @@ pub struct AssembleInputs<'a> {
     /// The founding set, paired and in node-name order.
     pub validators: &'a [Validator],
     /// The pinned box's candidate `tx_io_pk@0` (see [`pinned_box`]).
-    pub founding_tx_io_pk: &'a [u8],
+    pub founding_tx_io_pk: &'a TxIoPublicKey,
     pub registry: Address,
 }
 
@@ -250,7 +250,7 @@ pub async fn assemble(
             bootstrap_policy_hash: Sha256::digest(inputs.policy).into(),
             registry: inputs.registry.into_array(),
         },
-        founding_tx_io_pk: inputs.founding_tx_io_pk.to_vec(),
+        founding_tx_io_pk: inputs.founding_tx_io_pk.clone(),
     })
     .context("render network manifest")?;
     let manifest =
@@ -513,6 +513,7 @@ pub async fn run(args: AssembleArgs, config: Option<&Path>) -> anyhow::Result<Ex
         pinned_box(&founding.records).context("the harvest has no founding box")?;
     let founding_tx_io_pk = hex::decode(&pinned_record.candidate_tx_io_public_key)
         .context("invalid founding key hex")?;
+    let founding_tx_io_pk = TxIoPublicKey::try_from(founding_tx_io_pk.as_slice())?;
     eprintln!(
         "founding set: {} validator(s) from {}; pinning {pinned_name}'s candidate root_key",
         founding.validators.len(),
