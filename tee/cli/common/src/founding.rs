@@ -22,6 +22,7 @@ use std::path::Path;
 
 use crate::{Descriptors, NetworkDir};
 use anyhow::{Context as _, bail};
+use seismic_network_manifest::{ArchivedTxIoPublicKey, TxIoPublicKey};
 use serde::Serialize;
 
 /// Summit's consensus (BLS) port: each validator entry in the completed summit
@@ -39,14 +40,14 @@ pub fn is_bare_hex(s: &str, nbytes: usize) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// Whether a variable-width key is encoded as nonempty bare lowercase hex.
+/// Whether an archived key has a known width and bare lowercase hex encoding.
 ///
 /// The spelling only, for a record read back from an archive: a committed
 /// founding archive keeps the candidate width of its day (33 bytes before the
 /// KEM) and must still replay. A candidate a node serves is held to the KEM's
 /// key width where it comes in, `node harvest`'s quote fetch.
 pub fn is_key_hex(s: &str) -> bool {
-    !s.is_empty() && is_bare_hex(s, s.len() / 2)
+    is_bare_hex(s, 33) || is_bare_hex(s, TxIoPublicKey::LEN)
 }
 
 /// `s` is `0x` + 40 hex digits (either case): an address as the withdrawal
@@ -254,7 +255,7 @@ pub fn pinned_box(records: &FoundingRecords) -> Option<(&str, &FoundingRecord)> 
 /// the manifest was assembled from.
 pub fn box_holding_the_pin<'a>(
     records: &'a FoundingRecords,
-    founding_tx_io_pk: &[u8],
+    founding_tx_io_pk: &ArchivedTxIoPublicKey,
 ) -> Option<&'a str> {
     let pin = hex::encode(founding_tx_io_pk);
     records

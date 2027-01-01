@@ -47,7 +47,8 @@ use support::committed_network_dirs;
 fn committed_manifests_are_the_renderers_bytes() {
     for dir in committed_network_dirs() {
         let committed = std::fs::read(dir.manifest()).unwrap();
-        let parsed = seismic_manifest::NetworkManifestV1::from_json_bytes(&committed).unwrap();
+        let parsed =
+            seismic_manifest::NetworkManifestV1::from_archived_json_bytes(&committed).unwrap();
         assert_eq!(
             render(&parsed).unwrap(),
             committed,
