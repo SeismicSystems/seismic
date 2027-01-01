@@ -14,7 +14,7 @@
 use std::ops::Deref;
 use std::path::Path;
 
-use seismic_network_manifest::{NetworkId, NetworkManifestV1};
+use seismic_network_manifest::{ArchivedNetworkManifestV1, NetworkId, NetworkManifestV1};
 use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
@@ -29,7 +29,7 @@ pub fn hex_0x(bytes: &[u8]) -> String {
 pub struct Manifest {
     bytes: Vec<u8>,
     network_id: NetworkId,
-    parsed: NetworkManifestV1,
+    parsed: ArchivedNetworkManifestV1,
 }
 
 impl Manifest {
@@ -47,7 +47,7 @@ impl Manifest {
         let bytes = bytes.into();
         Ok(Self {
             network_id: NetworkId::from_manifest_bytes(&bytes),
-            parsed: NetworkManifestV1::from_json_bytes(&bytes)?,
+            parsed: NetworkManifestV1::from_archived_json_bytes(&bytes)?,
             bytes,
         })
     }
@@ -90,7 +90,7 @@ impl Manifest {
 
 /// Read the manifest's fields straight off the value.
 impl Deref for Manifest {
-    type Target = NetworkManifestV1;
+    type Target = ArchivedNetworkManifestV1;
 
     fn deref(&self) -> &Self::Target {
         &self.parsed

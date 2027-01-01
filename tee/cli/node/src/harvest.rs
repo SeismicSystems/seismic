@@ -52,6 +52,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, bail};
 use clap::Args;
+use seismic_crypto::pq::{Kem, TxKem};
 use seismic_measurement_admission::promote_measurements;
 use seismic_tee_common::founding::{is_bare_hex, load_founder_credentials};
 use seismic_tee_common::network_dir::INPUTS_DIRNAME;
@@ -97,7 +98,7 @@ impl HarvestTarget {
 }
 
 /// What a box served: the pubkeys in summit's keystore wire spelling, its
-/// candidate's `tx_io_pk@0` as compressed SEC1, all bare lowercase hex, and
+/// candidate's `tx_io_pk@0` as a KEM key, all bare lowercase hex, and
 /// the evidence, verbatim.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Quote {
@@ -189,7 +190,26 @@ pub async fn fetch_quote(
     };
     let node_public_key = key("node_public_key", 32)?;
     let consensus_public_key = key("consensus_public_key", 48)?;
-    let candidate_tx_io_public_key = key("candidate_tx_io_public_key", 33)?;
+    // Held to the KEM's own key width, as the two keys above are to theirs:
+    // no other width can be the candidate a manifest pins (tdx-init refuses
+    // such a pin), and everything downstream of here may assume it. The
+    // refusal counts the value rather than quoting it: a key is kilobytes.
+    let candidate_tx_io_public_key = match object
+        .get("candidate_tx_io_public_key")
+        .and_then(Value::as_str)
+    {
+        Some(value) if is_bare_hex(value, TxKem::ENCAPSULATION_KEY_LEN) => value.to_string(),
+        other => {
+            return Err(FetchError::Malformed(format!(
+                "{url}: candidate_tx_io_public_key is not {} lowercase hex chars: {}",
+                2 * TxKem::ENCAPSULATION_KEY_LEN,
+                other.map_or_else(
+                    || "absent".to_string(),
+                    |v| format!("a string of {}", v.len())
+                ),
+            )));
+        }
+    };
     let Some(evidence) = object.get("evidence").filter(|e| e.is_object()) else {
         return Err(FetchError::Malformed(format!(
             "{url}: response carries no evidence object"
@@ -561,14 +581,14 @@ pub async fn run(args: HarvestArgs, config: Option<&Path>) -> anyhow::Result<Exi
 #[cfg(test)]
 mod tests {
     use seismic_tee_common::test_support::{
-        FakeServer, azure_evidence, no_attestation_evidence, refused_url,
+        FIXTURE_FOUNDING_TX_IO_PK, FakeServer, azure_evidence, no_attestation_evidence, refused_url,
     };
 
     use super::*;
 
     const NODE_KEY: &str = "abababababababababababababababababababababababababababababababab";
-    const CANDIDATE_TX_IO_PUBLIC_KEY: &str =
-        "02efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef";
+    /// A real encapsulation key: the candidate is held to that width.
+    const CANDIDATE_TX_IO_PUBLIC_KEY: &str = FIXTURE_FOUNDING_TX_IO_PK;
     /// A policy the verifier parses: the committed fixture devnet's.
     const FIXTURE_POLICY: &[u8] =
         include_bytes!("../../../networks/fixture-devnet/measurement-policy-bootstrap.json");
@@ -684,6 +704,47 @@ mod tests {
                     Err(FetchError::Malformed(_))
                 ),
                 "{body}"
+            );
+        }
+    }
+
+    /// The candidate is an encapsulation key or the answer is malformed: a
+    /// pre-KEM compressed point, a stub and an off-by-one width are all
+    /// refused at the door, so nothing downstream meets a key of another
+    /// width.
+    #[tokio::test]
+    async fn fetch_quote_holds_the_candidate_to_the_kem_key_width() {
+        let client = http::client().unwrap();
+        let width = TxKem::ENCAPSULATION_KEY_LEN;
+        assert_eq!(CANDIDATE_TX_IO_PUBLIC_KEY.len(), 2 * width);
+
+        for candidate in [
+            "ab".to_string(),
+            format!("02{}", "ef".repeat(32)),
+            "ef".repeat(width - 1),
+            "ef".repeat(width + 1),
+            String::new(),
+        ] {
+            let body = json!({
+                "node_public_key": NODE_KEY,
+                "consensus_public_key": consensus_key(),
+                "candidate_tx_io_public_key": candidate,
+                "evidence": azure_evidence(),
+            })
+            .to_string();
+            let server = FakeServer::serve(vec![(200, body)]);
+            let err = match fetch_quote(&client, &target("n", &server.url)).await {
+                Err(FetchError::Malformed(message)) => message,
+                other => panic!("a {}-char candidate: {other:?}", candidate.len()),
+            };
+            assert!(err.contains("candidate_tx_io_public_key"), "{err}");
+            assert!(
+                err.contains(&format!(
+                    "not {} lowercase hex chars: a string of {}",
+                    2 * width,
+                    candidate.len()
+                )),
+                "{err}"
             );
         }
     }

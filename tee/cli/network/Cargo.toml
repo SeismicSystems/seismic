@@ -8,6 +8,7 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+seismic-crypto.workspace = true
 # The same edges as ../node/Cargo.toml, and no edge to it: this group never
 # contacts a node, so nothing that reaches one is in reach from here.
 seismic-tee-common.workspace = true
@@ -37,6 +38,7 @@ tokio.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
+seismic-crypto = { workspace = true, features = ["dev-keys"] }
 seismic-tee-common = { workspace = true, features = ["test-support"] }
 # The enclave's Rust registry interfaces, which tests/enclave_pin.rs holds to
 # this repo's MeasurementRegistry artifact.
