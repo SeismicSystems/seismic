@@ -7,7 +7,7 @@ import {
 } from '@sviem/precompiles/precompile.ts'
 
 export const ML_DSA_65_VERIFY_ADDRESS =
-  '0x000000000000000000000000000000000000006b'
+  '0x0000000000000000000000000000000000000070'
 /** Execution cost per call. Transaction calldata is metered separately. */
 export const ML_DSA_65_VERIFY_GAS = 12_000n
 

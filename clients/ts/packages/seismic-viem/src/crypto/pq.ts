@@ -1,7 +1,7 @@
 /**
  * Cryptographic primitives and their widths for Seismic's ML-DSA-65 and
  * ML-KEM-768 implementations. The transaction scheme ID, RPC and wallet
- * discriminators, gas schedule and 0x6B ABI also identify ML-DSA-65.
+ * discriminators, gas schedule and 0x70 ABI also identify ML-DSA-65.
  */
 import { type Address, getAddress, keccak256 } from 'viem'
 
