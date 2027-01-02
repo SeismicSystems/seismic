@@ -60,7 +60,7 @@ export const seismicRpcSchema: RpcSchema = [estimateGasRpcSchema, callRpcSchema]
 
 const hasSeismicFields = (request: SeismicTransactionRequest) => {
   return (
-    request.encryptionPubkey !== undefined &&
+    request.encapsulatedKey !== undefined &&
     request.encryptionNonce !== undefined &&
     request.messageVersion !== undefined &&
     request.recentBlockHash !== undefined &&
@@ -123,9 +123,9 @@ const formatSeismicRpcRequest = (request: SeismicTransactionRequest) => {
  * formatted
  * @returns {Object} A formatted transaction request object containing:
  *   - All properties from the formatted RPC request
- *   - `type` (optional) - Set to '0x4a' if encryption public key is present
+ *   - `type` (optional) - Set to '0x4a' if an encapsulated key is present
  *   - `data` (optional) - Transaction data if present
- *   - `encryptionPubkey` (optional) - Public key for transaction encryption
+ *   - `encapsulatedKey` (optional) - KEM ciphertext for transaction encryption
  *   - `chainId` (optional) - Chain ID for the transaction
  * @remarks
  * This function is called by viem's call, estimateGas, and sendTransaction.
@@ -147,9 +147,9 @@ export const seismicChainFormatters = {
             'Encryption nonce is required for seismic transactions'
           )
         }
-        if (!request.encryptionPubkey) {
+        if (!request.encapsulatedKey) {
           throw new Error(
-            'Encryption public key is required for seismic transactions'
+            'Encapsulated key is required for seismic transactions'
           )
         }
         if (request.messageVersion !== 0 && request.messageVersion !== 2) {
@@ -177,7 +177,7 @@ export const seismicChainFormatters = {
       return {
         ...formattedRpcRequest,
         chainId,
-        encryptionPubkey: request.encryptionPubkey,
+        encapsulatedKey: request.encapsulatedKey,
         encryptionNonce: request.encryptionNonce,
         messageVersion: request.messageVersion,
         recentBlockHash: request.recentBlockHash,

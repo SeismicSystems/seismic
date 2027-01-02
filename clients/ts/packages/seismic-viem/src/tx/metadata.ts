@@ -5,7 +5,7 @@
  * A plain viem `sendTransaction` caller supplies `to`, `value`, `data`, and
  * optionally `nonce` / gas fields. A Seismic tx additionally requires:
  *
- *  - the client's encryption pubkey + a fresh encryption nonce (for AEAD)
+ *  - the client's encapsulated key + a fresh encryption nonce (for AEAD)
  *  - a `recentBlockHash` + `expiresAtBlock` window (to bound replay)
  *  - a `messageVersion` selecting the signing path
  *  - a `signedRead` flag (true for signed eth_call, false for txs)
@@ -186,6 +186,8 @@ export const buildTxSeismicMetadata = async <
     }
   }
 
+  // Read first: without an encryption context this throws before any request.
+  const encapsulatedKey = client.getEncapsulatedKey()
   const useTypedDataTx = inferTypedDataTx(typedDataTx, account)
   const [nonce_, chainId, blockParams] = await Promise.all([
     fillNonce(client, { account, nonce }),
@@ -208,7 +210,7 @@ export const buildTxSeismicMetadata = async <
       value,
     },
     seismicElements: {
-      encryptionPubkey: client.getEncryptionPublicKey(),
+      encapsulatedKey,
       encryptionNonce: encryptionNonce ?? randomEncryptionNonce(),
       messageVersion: useTypedDataTx ? TYPED_DATA_MESSAGE_VERSION : 0,
       recentBlockHash: blockParams.recentBlockHash,

@@ -114,6 +114,8 @@ The encrypted calldata is bound to the transaction context (chain ID, nonce, blo
 
 ---
 
+When a write supplies an account, that account signs both the estimate and the final transaction. ECDSA writes with a nonempty authorization list still use EIP-712 signing. The SDK submits the signed RLP bytes so the node receives every authorization tuple.
+
 ## Gas Payment
 
 Pass `gasPayment` in the transaction/options object, not in `securityParams`. Omission resolves to `{ type: 'auto' }` before signing; explicit Native or Token never falls back. Signed estimates and debug views preserve the selection. See [Gas Payment](gas-payment.md) for token selection, public metadata, transparent-route restrictions, and node compatibility.

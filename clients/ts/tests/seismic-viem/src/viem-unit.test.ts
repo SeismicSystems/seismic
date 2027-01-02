@@ -42,8 +42,8 @@ import {
 import {
   testSerializeMissingChainId,
   testSerializeMissingData,
+  testSerializeMissingEncapsulatedKey,
   testSerializeMissingEncryptionNonce,
-  testSerializeMissingEncryptionPubkey,
   testSerializeMissingExpiresAtBlock,
   testSerializeMissingGas,
   testSerializeMissingGasPrice,
@@ -185,8 +185,8 @@ describe('seismic tx field validation', () => {
   test('throws when gas is missing', testSerializeMissingGas)
   test('throws when to is missing', testSerializeMissingTo)
   test(
-    'throws when encryptionPubkey is missing',
-    testSerializeMissingEncryptionPubkey
+    'throws when encapsulatedKey is missing',
+    testSerializeMissingEncapsulatedKey
   )
   test(
     'throws when encryptionNonce is missing',

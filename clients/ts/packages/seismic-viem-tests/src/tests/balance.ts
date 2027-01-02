@@ -1,11 +1,14 @@
 import { expect } from 'bun:test'
 import {
+  TX_SIGNATURE_GAS,
   createShieldedPublicClient,
   createShieldedWalletClient,
   getNativeBalance,
+  isPqAccount,
+  privateKeyToPqAccount,
 } from 'seismic-viem'
+import type { Account } from 'viem'
 import { createPublicClient, createWalletClient, custom, http } from 'viem'
-import { privateKeyToAccount } from 'viem/accounts'
 
 import {
   type PublicClientArgs,
@@ -16,7 +19,7 @@ import {
   TEST_ACCOUNT_PRIVATE_KEY,
 } from '@sviem-tests/constants.ts'
 
-const ADDRESS = privateKeyToAccount(TEST_ACCOUNT_PRIVATE_KEY).address
+const ADDRESS = privateKeyToPqAccount(TEST_ACCOUNT_PRIVATE_KEY).address
 const EMPTY_ADDRESS = '0x00000000000000000000000000000000000000ab'
 const COMPATIBILITY_BALANCE =
   '0x9612084f0316e0ebd5182f398e5195a51b5ca47667d4c9b26c9b26c9b26c9b2'
@@ -43,7 +46,7 @@ export const testNativeBalanceModes = async () => {
   const wallet = await createShieldedWalletClient({
     transport,
     publicClient,
-    account: privateKeyToAccount(TEST_ACCOUNT_PRIVATE_KEY),
+    account: privateKeyToPqAccount(TEST_ACCOUNT_PRIVATE_KEY),
   })
 
   for (const client of [publicClient, wallet]) {
@@ -115,8 +118,16 @@ export const testNativeBalanceNeverFallsBack = async () => {
   }
 }
 
-/** Real-node coverage: both reth and Sanvil must expose actual native funds. */
-export const testNativeBalanceOnNode = async (args: PublicClientArgs) => {
+/**
+ * Real-node coverage: both reth and Sanvil must expose actual native funds.
+ * `account` must be funded from block 0; it defaults to the post-quantum test
+ * account.
+ */
+export const testNativeBalanceOnNode = async ({
+  account = privateKeyToPqAccount(TEST_ACCOUNT_PRIVATE_KEY),
+  ...args
+}: PublicClientArgs & { account?: Account }) => {
+  const ADDRESS = account.address
   const client = httpPublicClient(args)
   expect(await client.getNativeBalance({ address: EMPTY_ADDRESS })).toBe(0n)
   expect(await client.getNativeBalance({ address: ADDRESS })).toBeGreaterThan(
@@ -133,16 +144,16 @@ export const testNativeBalanceOnNode = async (args: PublicClientArgs) => {
     blockNumber,
   })
   const wallet = createWalletClient({
-    account: privateKeyToAccount(TEST_ACCOUNT_PRIVATE_KEY),
+    account,
     chain: args.chain,
     transport: http(args.url),
   })
   const hash = await wallet.sendTransaction({
     to: recipient,
     value: 1n,
-    gas: 21_000n,
+    gas: 21_000n + (isPqAccount(account) ? TX_SIGNATURE_GAS : 0n),
     gasPrice: await client.getGasPrice(),
-    type: 'legacy',
+    type: 'eip2930',
   })
   const receipt = await client.waitForTransactionReceipt({ hash })
   expect(receipt.status).toBe('success')

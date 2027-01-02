@@ -1,11 +1,13 @@
-# Copy into an isolated temporary package; substitute the reviewed checkout path.
+# Copy into an isolated temporary package outside any Cargo workspace (see README).
+# seismic-alloy is pinned by git revision; the [patch.crates-io] entries reproduce the
+# patches of that revision's workspace manifest that seismic-alloy-consensus needs.
 [package]
 name = "gas-sdk-vectors"
 version = "0.0.0"
 edition = "2021"
 
 [dependencies]
-seismic-alloy-consensus = { path = "@SEISMIC_ALLOY_ROOT@/crates/consensus" }
+seismic-alloy-consensus = { git = "https://github.com/SeismicSystems/seismic-alloy.git", rev = "1cba9e5ed3195e3b4dd40551c22004ddd8f1fbff" }
 alloy-consensus = "=1.1.0"
 alloy-eips = "=1.1.0"
 alloy-primitives = { version = "1.3.1", features = ["seismic"] }
@@ -14,7 +16,7 @@ secp256k1 = { version = "0.30", features = ["recovery"] }
 serde_json = "1"
 
 [patch.crates-io]
-seismic-crypto = { git = "https://github.com/SeismicSystems/enclave.git", rev = "7dc159d50f7142466e0ac5c73e15d524d996b5b2" }
+seismic-crypto = { git = "https://github.com/SeismicSystems/enclave.git", rev = "cdbf794e7c1a02aa452aec139f25d40b4ad127fa" }
 alloy-dyn-abi = { git = "https://github.com/SeismicSystems/seismic-alloy-core.git", rev = "994f7b3fbc4582c2e06a00d03c7f3fe476b1b7c7" }
 alloy-primitives = { git = "https://github.com/SeismicSystems/seismic-alloy-core.git", rev = "994f7b3fbc4582c2e06a00d03c7f3fe476b1b7c7" }
 alloy-json-abi = { git = "https://github.com/SeismicSystems/seismic-alloy-core.git", rev = "994f7b3fbc4582c2e06a00d03c7f3fe476b1b7c7" }
@@ -22,3 +24,4 @@ alloy-sol-macro-expander = { git = "https://github.com/SeismicSystems/seismic-al
 alloy-sol-macro-input = { git = "https://github.com/SeismicSystems/seismic-alloy-core.git", rev = "994f7b3fbc4582c2e06a00d03c7f3fe476b1b7c7" }
 alloy-sol-types = { git = "https://github.com/SeismicSystems/seismic-alloy-core.git", rev = "994f7b3fbc4582c2e06a00d03c7f3fe476b1b7c7" }
 alloy-sol-type-parser = { git = "https://github.com/SeismicSystems/seismic-alloy-core.git", rev = "994f7b3fbc4582c2e06a00d03c7f3fe476b1b7c7" }
+alloy-trie = { git = "https://github.com/SeismicSystems/seismic-trie.git", rev = "2787e2265d492fa8eaee00424585b8f7e522178f" }

@@ -46,8 +46,14 @@ from seismic_web3.transaction_types import (
 from tests.test_contract import COUNTER_ABI, _make_encryption
 from tests.test_send import ANVIL_PK, _mock_async_w3, _mock_w3
 
+# Pre-PQ fixture: 33-byte ECDH ``encryptionPubkey`` and the pre-PQ EIP-712 schema,
+# which is what this client still implements. The TypeScript suite reads the
+# regenerated ``gas-payment.json`` (ML-KEM ``encapsulatedKey``); switch to it when
+# this client is ported.
 _FIXTURE = json.loads(
-    (Path(__file__).parents[2] / "test-vectors" / "gas-payment.json").read_text(),
+    (
+        Path(__file__).parents[2] / "test-vectors" / "gas-payment-legacy-ecdh.json"
+    ).read_text(),
 )
 _ADDRESS = to_checksum_address("0x" + "33" * 20)
 _PAYMENTS = [

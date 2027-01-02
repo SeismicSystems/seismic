@@ -23,8 +23,6 @@ export const testSeismicTxTrace = async ({
     chain,
     url,
     account,
-    encryptionSk:
-      '0x311d54d3bf8359c70827122a44a7b4458733adce3c51c6b59d9acfce85e07505',
   })
 
   const nonce = await publicClient.getTransactionCount({
@@ -52,7 +50,7 @@ export const testSeismicTxTrace = async ({
       chain,
       data: plaintextCalldata,
       value,
-      gas: 100_000n,
+      gas: 200_000n,
       gasPrice: 10_000_000_000n,
       nonce,
     },
@@ -72,8 +70,10 @@ export const testLegacyTxTrace = async ({
   const publicClient = httpPublicClient({ chain, url })
   const walletClient = await httpWalletClient({ chain, url, account })
 
+  // Pending: an earlier test may have left a transaction waiting to be mined.
   const nonce = await publicClient.getTransactionCount({
     address: account.address,
+    blockTag: 'pending',
   })
 
   const data = '0x1234567890abcdef'
@@ -84,7 +84,7 @@ export const testLegacyTxTrace = async ({
     data,
     value: 1n,
     messageVersion: 0,
-    gas: 100_000n,
+    gas: 200_000n,
     nonce,
   })
 

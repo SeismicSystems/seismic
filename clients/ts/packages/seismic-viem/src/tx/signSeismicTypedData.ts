@@ -2,9 +2,12 @@
  * EIP-712 typed-data signing path for Seismic transactions.
  *
  * The default local and JSON-RPC account paths both build this typed message.
- * Wallet accounts (MetaMask, WalletConnect, Ledger, Trezor, etc.) sign via
- * eth_signTypedData_v4; private-key accounts sign locally. The caller forwards
- * `{ typedData, signature }` to eth_sendRawTransaction / eth_call.
+ * Post-quantum accounts (`privateKeyToPqAccount`, `mnemonicToPqAccount`,
+ * `toPqAccount`) sign locally and return `{ signatureScheme: 'ml-dsa-65',
+ * pqPublicKey, pqSignature }`. Classical ECDSA local accounts and wallet accounts
+ * (MetaMask, WalletConnect, Ledger, Trezor, Privy, etc.) sign locally or via
+ * `eth_signTypedData_v4` and return `{ r, s, yParity }`. The caller forwards
+ * `{ data: typedData, signature }` to `eth_sendRawTransaction` / `eth_call`.
  *
  * Raw-signing fallbacks use the serializer instead. See tx/sendShielded.ts
  * and tx/signedCall.ts for the existing signing-mode branches; gas-payment
@@ -24,6 +27,16 @@ import {
 import { SignTypedDataParameters, signTypedData } from 'viem/actions'
 
 import {
+  type PqLocalAccount,
+  isPqAccount,
+  splitPqSignature,
+} from '@sviem/accounts/pqAccount.ts'
+import {
+  TX_PUBLIC_KEY_LENGTH,
+  TX_SIGNATURE_LENGTH,
+  txKem,
+} from '@sviem/crypto/pq.ts'
+import {
   gasPaymentTypedData,
   normalizeGasPayment,
 } from '@sviem/tx/gasPayment.ts'
@@ -31,6 +44,7 @@ import {
   type TransactionSerializableSeismic,
   type TxSeismic,
   encodeAuthorizationList,
+  seismicTypedData,
 } from '@sviem/tx/seismicTx.ts'
 
 /**
@@ -42,18 +56,28 @@ import {
  */
 export const TYPED_DATA_MESSAGE_VERSION: number = 2
 
+const PQ_COMBINED_HEX_LENGTH =
+  2 + 2 * (TX_PUBLIC_KEY_LENGTH + TX_SIGNATURE_LENGTH)
+
 const seismicTxTypedData = <
   typedData extends TypedData | Record<string, unknown>,
   primaryType extends keyof typedData | 'EIP712Domain',
   account extends Account | undefined,
 >(
-  tx: TransactionSerializableSeismic
+  tx: TransactionSerializableSeismic,
+  { allowAuthorizationList }: { allowAuthorizationList: boolean }
 ): SignTypedDataParameters<typedData, primaryType, account> => {
   if (tx.chainId === undefined) {
     throw new Error('Seismic transactions require chainId argument')
   }
-  if (tx.encryptionPubkey === undefined) {
-    throw new Error('Seismic transactions require encryptionPubkey argument')
+  if (tx.encapsulatedKey === undefined) {
+    throw new Error('Seismic transactions require encapsulatedKey argument')
+  }
+  if (tx.encapsulatedKey.length !== 2 + 2 * txKem.lengths.cipherText!) {
+    throw new Error('Invalid encapsulated key width')
+  }
+  if (!allowAuthorizationList && tx.authorizationList?.length) {
+    throw new Error('Authorization lists cannot be post-quantum signed')
   }
   if (tx.encryptionNonce === undefined) {
     throw new Error('Seismic transactions require encryptionNonce argument')
@@ -78,9 +102,12 @@ const seismicTxTypedData = <
     isCreate,
     value: tx.value ? BigInt(tx.value) : 0n,
     input: tx.data ?? '0x',
-    encryptionPubkey: tx.encryptionPubkey,
+    encapsulatedKey: tx.encapsulatedKey,
     encryptionNonce: tx.encryptionNonce,
-    messageVersion: TYPED_DATA_MESSAGE_VERSION,
+    messageVersion:
+      (tx.messageVersion ?? 0) >= 2
+        ? tx.messageVersion!
+        : TYPED_DATA_MESSAGE_VERSION,
     recentBlockHash: tx.recentBlockHash,
     expiresAtBlock: tx.expiresAtBlock,
     signedRead: tx.signedRead,
@@ -91,68 +118,49 @@ const seismicTxTypedData = <
     ),
   }
 
+  // The wallet action exposes the caller's generic typed-data parameters.
   // @ts-ignore
-  return {
-    types: {
-      EIP712Domain: [
-        { name: 'name', type: 'string' },
-        { name: 'version', type: 'string' },
-        { name: 'chainId', type: 'uint256' },
-        { name: 'verifyingContract', type: 'address' },
-      ],
-      GasPayment: [
-        { name: 'kind', type: 'uint8' },
-        { name: 'token', type: 'address' },
-      ],
-      TxSeismic: [
-        { name: 'chainId', type: 'uint64' },
-        { name: 'nonce', type: 'uint64' },
-        { name: 'gasPrice', type: 'uint128' },
-        { name: 'gasLimit', type: 'uint64' },
-        { name: 'gasPayment', type: 'GasPayment' },
-        { name: 'to', type: 'address' },
-        { name: 'isCreate', type: 'bool' },
-        { name: 'value', type: 'uint256' },
-        // compressed secp256k1 public key (33 bytes)
-        { name: 'input', type: 'bytes' },
-        { name: 'encryptionPubkey', type: 'bytes' },
-        { name: 'encryptionNonce', type: 'uint96' },
-        { name: 'messageVersion', type: 'uint8' },
-        { name: 'recentBlockHash', type: 'bytes32' },
-        { name: 'expiresAtBlock', type: 'uint64' },
-        { name: 'signedRead', type: 'bool' },
-        { name: 'authorizationListHash', type: 'bytes32' },
-      ],
-    },
-    primaryType: 'TxSeismic',
-    domain: {
-      name: 'Seismic Transaction',
-      version: `${TYPED_DATA_MESSAGE_VERSION}`,
-      chainId: tx.chainId,
-      // no verifying contract since this happens in RPC
-      verifyingContract: '0x0000000000000000000000000000000000000000',
-    },
-    message,
-  }
+  return seismicTypedData(message)
 }
 
-type PrimitiveSignature = {
+export type EcdsaTypedDataSignature = {
   r: Hex
   s: Hex
   yParity: Hex
 }
 
 /**
+ * The node's JSON form of an ML-DSA-65 signature, as carried in the
+ * `signature` field of a typed-data request and on transaction objects.
+ */
+export type PqTypedDataSignature = {
+  signatureScheme: 'ml-dsa-65'
+  pqPublicKey: Hex
+  pqSignature: Hex
+}
+
+export type SeismicTypedDataSignature =
+  | PqTypedDataSignature
+  | EcdsaTypedDataSignature
+
+type SignatureForAccount<TAccount extends Account> =
+  TAccount extends PqLocalAccount
+    ? PqTypedDataSignature
+    : SeismicTypedDataSignature
+
+/**
  * Builds the EIP-712 typed-data envelope for a Seismic tx and asks the
- * wallet to sign it via `eth_signTypedData_v4`.
+ * account/wallet to sign it (locally or via `eth_signTypedData_v4`).
  *
- * Returns both the typed-data payload and the parsed signature (`r`, `s`,
- * `yParity`). Callers forward the pair to the node as the tx's
- * `serializedTransaction` — the node reconstructs the Seismic tx from the
- * typed data and recovers the sender from the signature.
+ * Returns both the typed-data payload and the parsed signature:
+ * - Post-quantum (ML-DSA-65): `{ signatureScheme: 'ml-dsa-65', pqPublicKey, pqSignature }`
+ * - Classical ECDSA: `{ r, s, yParity }`
+ *
+ * Callers forward `{ data: typedData, signature }` to the node — the node
+ * reconstructs the Seismic tx from the typed data and verifies/recovers the sender.
  *
  * Throws if the tx is missing any field required by the EIP-712 schema
- * (`chainId`, `encryptionPubkey`, `encryptionNonce`, `recentBlockHash`,
+ * (`chainId`, `encapsulatedKey`, `encryptionNonce`, `recentBlockHash`,
  * `expiresAtBlock`, `signedRead`) — `buildTxSeismicMetadata` fills these.
  */
 export const signSeismicTxTypedData = async <
@@ -161,23 +169,51 @@ export const signSeismicTxTypedData = async <
   TAccount extends Account,
   typedData extends TypedData | Record<string, unknown>,
   primaryType extends keyof typedData | 'EIP712Domain',
+  TSigner extends Account = TAccount,
 >(
   client: Client<TTransport, TChain, TAccount>,
-  tx: TransactionSerializableSeismic
+  tx: TransactionSerializableSeismic,
+  signingAccount?: TSigner
 ): Promise<{
   typedData: SignTypedDataParameters<typedData, primaryType, TAccount>
-  signature: PrimitiveSignature
+  signature: SignatureForAccount<TSigner>
 }> => {
-  const typedData = seismicTxTypedData(tx)
-  const encodedSignature = await signTypedData(client, typedData)
+  const account = signingAccount ?? client.account
+  const pqAccount = isPqAccount(account)
+  const typedData = seismicTxTypedData(tx, {
+    allowAuthorizationList: !pqAccount,
+  })
+  const encodedSignature = await signTypedData(client, {
+    ...typedData,
+    account,
+  })
+
+  if (pqAccount || encodedSignature.length === PQ_COMBINED_HEX_LENGTH) {
+    if (tx.authorizationList?.length) {
+      throw new Error('Authorization lists cannot be post-quantum signed')
+    }
+    const { publicKey, signature } = splitPqSignature(encodedSignature)
+    const pqSig: PqTypedDataSignature = {
+      signatureScheme: 'ml-dsa-65',
+      pqPublicKey: publicKey,
+      pqSignature: signature,
+    }
+    return {
+      // @ts-ignore
+      typedData,
+      signature: pqSig as SignatureForAccount<TSigner>,
+    }
+  }
+
   const { r, s, yParity } = parseSignature(encodedSignature)
+  const ecdsaSig: EcdsaTypedDataSignature = {
+    r,
+    s,
+    yParity: numberToHex(yParity),
+  }
   return {
     // @ts-ignore
     typedData,
-    signature: {
-      r,
-      s,
-      yParity: numberToHex(yParity),
-    },
+    signature: ecdsaSig as SignatureForAccount<TSigner>,
   }
 }

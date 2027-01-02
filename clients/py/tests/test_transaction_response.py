@@ -24,8 +24,12 @@ from seismic_web3 import (
     is_seismic_transaction,
 )
 
+# Pre-PQ fixture (33-byte ECDH ``encryptionPubkey``), which is what this client still
+# implements; see tests/test_gas_payment.py.
 FIXTURE = json.loads(
-    (Path(__file__).parents[2] / "test-vectors/gas-payment.json").read_text(),
+    (
+        Path(__file__).parents[2] / "test-vectors/gas-payment-legacy-ecdh.json"
+    ).read_text(),
 )
 VECTORS = FIXTURE["vectors"]
 BLOCK_HASH = "0x" + "ab" * 32

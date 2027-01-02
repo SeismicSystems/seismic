@@ -5,10 +5,33 @@ import type {
   SeismicTxSerializer,
 } from 'seismic-encrypt'
 import { encryptSeismicTx, serializeSeismicTx } from 'seismic-encrypt'
-import { serializeSeismicTransaction } from 'seismic-viem'
-import { fromRlp, getAddress, keccak256, slice } from 'viem'
+import {
+  AesGcmCrypto,
+  AesKeyDomain,
+  deriveAesKey,
+  encodeSeismicMetadataAsAAD,
+  getEncryption,
+  parseSeismicSignedTransaction,
+  privateKeyToPqAccount,
+  serializeSeismicTransaction,
+  txKem,
+} from 'seismic-viem'
+import {
+  bytesToHex,
+  fromRlp,
+  getAddress,
+  hexToBytes,
+  keccak256,
+  slice,
+} from 'viem'
 import type { Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
+
+// Test-only keys. The TEE key pair is expanded from a fixed 64-byte seed.
+const teeKeys = txKem.keygen(new Uint8Array(64).fill(7))
+const teeEncapsulationKey = bytesToHex(teeKeys.publicKey)
+const signerKey: Hex =
+  '0x0000000000000000000000000000000000000000000000000000000000000001'
 
 const params: EncryptSeismicTxParams = {
   tx: {
@@ -22,8 +45,6 @@ const params: EncryptSeismicTxParams = {
   },
   sender: '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266',
   rpcUrl: 'http://fixture.invalid',
-  encryptionPrivateKey:
-    '0x0000000000000000000000000000000000000000000000000000000000000001',
 }
 const payments: GasPayment[] = [
   { type: 'auto' },
@@ -36,7 +57,7 @@ const signature = {
   s: `0x${'22'.repeat(32)}` as Hex,
 }
 
-function mockRpc() {
+function mockRpc(teeKey: string = teeEncapsulationKey) {
   return spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
     if (typeof init?.body !== 'string') {
       throw new Error('Expected JSON-RPC request body')
@@ -45,7 +66,7 @@ function mockRpc() {
     const result = (() => {
       switch (request.method) {
         case 'seismic_getTeePublicKey':
-          return '0x028e76821eb4d77fd30223ca971c49738eb5b5b71eabe93f96b348fdce788ae5a0'
+          return teeKey
         case 'eth_getBlockByNumber':
           return {
             hash: `0x${'ab'.repeat(32)}`,
@@ -108,7 +129,7 @@ for (const gasPayment of [undefined, ...payments]) {
 test('documented Viem signing and returned signature callback agree', async () => {
   const rpc = mockRpc()
   restore.push(() => rpc.mockRestore())
-  const account = privateKeyToAccount(params.encryptionPrivateKey!)
+  const account = privateKeyToAccount(signerKey)
   const result = await encryptSeismicTx({ ...params, sender: account.address })
   expect(result.serialize()).toBe(result.unsignedSerializedTx)
   expect(result.serialize({ r: signature.r, s: signature.s, yParity: 0 })).toBe(
@@ -191,5 +212,115 @@ test('empty-calldata transfer keeps its input and mandatory selection', async ()
   expect(result.seismicTx.gasPayment).toEqual({ type: 'native' })
   expect(result.serialize(signature)).toBe(
     serializeSeismicTx(result.seismicTx, signature)
+  )
+})
+
+test('output decapsulates, decrypts and parses with seismic-viem', async () => {
+  const rpc = mockRpc()
+  restore.push(() => rpc.mockRestore())
+  const ecdsa = privateKeyToAccount(signerKey)
+  const { seismicTx, unsignedSerializedTx } = await encryptSeismicTx({
+    ...params,
+    sender: ecdsa.address,
+  })
+  expect(hexToBytes(seismicTx.encapsulatedKey)).toHaveLength(
+    txKem.lengths.cipherText!
+  )
+
+  // TEE side, with seismic-viem's primitives: decapsulate, derive the request
+  // key, rebuild the AAD and decrypt.
+  const secret = bytesToHex(
+    txKem.decapsulate(hexToBytes(seismicTx.encapsulatedKey), teeKeys.secretKey)
+  ).slice(2)
+  const aad = encodeSeismicMetadataAsAAD({
+    sender: ecdsa.address,
+    legacyFields: {
+      chainId: seismicTx.chainId,
+      nonce: seismicTx.nonce,
+      to: seismicTx.to,
+      value: seismicTx.value,
+    },
+    seismicElements: {
+      encapsulatedKey: seismicTx.encapsulatedKey,
+      encryptionNonce: seismicTx.encryptionNonce,
+      messageVersion: seismicTx.messageVersion,
+      recentBlockHash: seismicTx.recentBlockHash,
+      expiresAtBlock: seismicTx.expiresAtBlock,
+      signedRead: seismicTx.signedRead,
+    },
+  })
+  const aes = new AesGcmCrypto(deriveAesKey(secret, AesKeyDomain.TxRequest))
+  expect(
+    await aes.decrypt(seismicTx.data, seismicTx.encryptionNonce, aad)
+  ).toBe(params.tx.data)
+
+  // Both signature schemes sign the standalone bytes; seismic-viem's dual
+  // parser accepts them and recovers the sender.
+  expect(unsignedSerializedTx).toBe(serializeSeismicTransaction(seismicTx))
+  const ecdsaSigned = await ecdsa.signTransaction<SeismicTxSerializer>(
+    seismicTx,
+    { serializer: serializeSeismicTx }
+  )
+  expect(parseSeismicSignedTransaction(ecdsaSigned)).toMatchObject({
+    signatureScheme: 'ecdsa',
+    unsigned: unsignedSerializedTx,
+    valid: true,
+    from: ecdsa.address,
+  })
+  const pq = privateKeyToPqAccount(signerKey)
+  const pqSigned = await pq.signTransaction<SeismicTxSerializer>(seismicTx, {
+    serializer: serializeSeismicTx,
+  })
+  expect(parseSeismicSignedTransaction(pqSigned)).toMatchObject({
+    signatureScheme: 'ml-dsa-65',
+    unsigned: unsignedSerializedTx,
+    valid: true,
+    from: pq.address,
+  })
+})
+
+test('same randomness gives the same key and ciphertext as seismic-viem', async () => {
+  const rpc = mockRpc()
+  restore.push(() => rpc.mockRestore())
+  // Fixed randomness is safe only in this isolated test, never production.
+  const random = spyOn(globalThis.crypto, 'getRandomValues').mockImplementation(
+    (array) => {
+      if (array) {
+        new Uint8Array(array.buffer, array.byteOffset, array.byteLength).fill(1)
+      }
+      return array
+    }
+  )
+  restore.push(() => random.mockRestore())
+  const { seismicTx } = await encryptSeismicTx(params)
+  const viem = getEncryption(teeEncapsulationKey)
+  expect(seismicTx.encapsulatedKey).toBe(viem.encapsulatedKey)
+  const aad = encodeSeismicMetadataAsAAD({
+    sender: params.sender,
+    legacyFields: {
+      chainId: seismicTx.chainId,
+      nonce: seismicTx.nonce,
+      to: seismicTx.to,
+      value: seismicTx.value,
+    },
+    seismicElements: seismicTx,
+  })
+  expect(seismicTx.data).toBe(
+    await new AesGcmCrypto(viem.aesKey).encrypt(
+      params.tx.data,
+      seismicTx.encryptionNonce,
+      aad
+    )
+  )
+})
+
+test('a node without an ML-KEM-768 key is named, not a noble RangeError', async () => {
+  // A pre-PQ node returns a 33-byte compressed secp256k1 key.
+  const rpc = mockRpc(
+    '0x028e76821eb4d77fd30223ca971c49738eb5b5b71eabe93f96b348fdce788ae5a0'
+  )
+  restore.push(() => rpc.mockRestore())
+  await expect(encryptSeismicTx(params)).rejects.toThrow(
+    'node is not ML-KEM-768 enabled (got 33-byte TEE key, expected 1184)'
   )
 })

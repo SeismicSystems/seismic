@@ -39,7 +39,7 @@ for (const [name, api] of [
       to: tx.to ?? null,
       value: BigInt(tx.value),
       data: tx.input,
-      encryptionPubkey: `0x${tx.encryptionPubkey}`,
+      encapsulatedKey: tx.encapsulatedKey,
       encryptionNonce: toHex(BigInt(tx.encryptionNonce), { size: 12 }),
       messageVersion: Number(tx.messageVersion),
       recentBlockHash: tx.recentBlockHash,
@@ -69,12 +69,19 @@ for (const [name, api] of [
 
 // Only two read-only RPC methods are mocked; no network or backend process is used.
 const originalFetch = globalThis.fetch
+// The TEE's ML-KEM-768 encapsulation key of the shared Rust/TS vectors.
+const pqFixture = JSON.parse(
+  readFileSync(
+    new URL('../../seismic-viem/fixtures/pq-vectors.json', import.meta.url),
+    'utf8'
+  )
+)
 const account = privateKeyToAccount(fixture.privateKey)
 globalThis.fetch = async (_input, init) => {
   const request = JSON.parse(init.body)
   let result
   if (request.method === 'seismic_getTeePublicKey') {
-    result = `0x${fixture.vectors[0].tx.encryptionPubkey}`
+    result = pqFixture.tee.encapsulationKey
   } else if (request.method === 'eth_getBlockByNumber') {
     result = { hash: `0x${'ab'.repeat(32)}`, number: '0x1', transactions: [] }
   } else {
@@ -104,8 +111,8 @@ try {
       },
       sender: account.address,
       rpcUrl: 'http://fixture.invalid',
-      encryptionPrivateKey: fixture.privateKey,
     })
+    assert.equal(prepared.seismicTx.encapsulatedKey.length, 2 + 2 * 1088)
     assert.equal(prepared.serialize(), prepared.unsignedSerializedTx)
     const directSigned = await account.signTransaction(prepared.seismicTx, {
       serializer: api.serializeSeismicTx,

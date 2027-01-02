@@ -16,8 +16,10 @@ View the docs [here](https://client.seismic.systems)
 From this directory, run `mise run test::integration::sanvil` or
 `mise run test::integration::sreth` to start a node, run the suite, and stop it.
 The reth task uses the shared [`../test-genesis/reth.json`](../test-genesis/reth.json),
-which funds the SDK's Anvil account zero from block 0. Production `--chain dev`
-does not fund public Anvil keys. See the [test-genesis notes](../test-genesis/README.md)
+a pinned copy of the seismic-reth dev genesis that funds the SDK's test signers
+(the Anvil ECDSA accounts and the ML-DSA-65 accounts of the test mnemonic) from
+block 0. A reth binary built before that genesis does not fund them under
+`--chain dev`. See the [test-genesis notes](../test-genesis/README.md)
 for provenance and refresh instructions.
 
 `SRETH_BIN` selects a prebuilt reth binary (CI uses nightly); without it, the task
@@ -25,7 +27,7 @@ builds the sibling seismic-reth checkout. Direct `mise run sreth::start-local`
 still defaults to production `--chain dev`; to use it for SDK tests, pass the
 absolute path to `clients/test-genesis/reth.json` with `--chain`.
 
-Sanvil is unchanged. For an externally managed node, fund the test signer before
+Sanvil is unchanged. For an externally managed node, fund the test signers before
 running `bun run viem:test`.
 
 ### Legacy process helpers: `.env` file

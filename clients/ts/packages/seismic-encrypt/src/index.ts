@@ -20,13 +20,12 @@ import {
   trim,
   zeroAddress,
 } from 'viem'
-import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 
 import { randomBytes } from '@noble/ciphers/webcrypto'
 import { gcm } from '@noble/ciphers/webcrypto'
-import { secp256k1 } from '@noble/curves/secp256k1'
 import { hkdf } from '@noble/hashes/hkdf'
 import { sha256 } from '@noble/hashes/sha256'
+import { ml_kem768 } from '@noble/post-quantum/ml-kem.js'
 
 /** Public, signed fee selection. Explicit Native/Token never fall back. */
 export type GasPayment =
@@ -83,15 +82,6 @@ const gasPaymentRlp = (payment: GasPayment): Hex[] => {
   }
 }
 
-const compressPublicKey = (uncompressedKey: Hex): Hex => {
-  const cleanKey = uncompressedKey.replace('0x', '')
-  if (cleanKey.length !== 130) {
-    throw new Error('Invalid uncompressed public key length')
-  }
-  const pt = secp256k1.ProjectivePoint.fromHex(cleanKey)
-  return bytesToHex(pt.toRawBytes(true))
-}
-
 const randomEncryptionNonce = (): Hex => {
   let nonce = bytesToHex(randomBytes(12))
   while (nonce !== trim(nonce)) {
@@ -120,36 +110,41 @@ const toYParitySignatureArray = (signature?: Signature): Hex[] => {
   ]
 }
 
-// ── Key derivation ──────────────────────────────────────────────────
+// ── Key encapsulation and derivation ────────────────────────────────
+
+// Calldata encryption: ML-KEM-768 (FIPS 203) to the TEE's encapsulation key,
+// as in seismic-viem's `getEncryption`.
+const txKem = ml_kem768
+const TX_ENCAPSULATION_KEY_LENGTH = txKem.lengths.publicKey!
 
 // Only the request key: this package encrypts write-tx calldata and never
 // decrypts TEE responses. The request uses the original "aes-gcm key" label.
 // A signed-read feature would need the response label
 // ("seismic/response/aes-256-gcm/v1") as well.
-const deriveRequestAesKey = (
-  privateKey: Hex,
+const encapsulateRequestAesKey = (
   networkPublicKey: string
-): Hex => {
-  const privHex = privateKey.startsWith('0x') ? privateKey.slice(2) : privateKey
-  const sharedPoint = secp256k1
-    .getSharedSecret(privHex, networkPublicKey, false)
-    .slice(1)
-
-  const version = (sharedPoint[63] & 0x01) | 0x02
-  const compressed = sha256
-    .create()
-    .update(new Uint8Array([version]))
-    .update(sharedPoint.slice(0, 32))
-    .digest()
-
+): { aesKey: Hex; encapsulatedKey: Hex } => {
+  const encapsulationKey = hexToBytes(
+    `0x${networkPublicKey.replace(/^0x/, '')}`
+  )
+  if (encapsulationKey.length !== TX_ENCAPSULATION_KEY_LENGTH) {
+    // e.g. a pre-PQ node returns a 33-byte compressed secp256k1 key.
+    throw new Error(
+      `node is not ML-KEM-768 enabled (got ${encapsulationKey.length}-byte TEE key, expected ${TX_ENCAPSULATION_KEY_LENGTH})`
+    )
+  }
+  const { cipherText, sharedSecret } = txKem.encapsulate(encapsulationKey)
   const derived = hkdf(
     sha256,
-    compressed,
+    sharedSecret,
     new Uint8Array(0),
     new TextEncoder().encode('aes-gcm key'),
     32
   )
-  return bytesToHex(derived)
+  return {
+    aesKey: bytesToHex(derived),
+    encapsulatedKey: bytesToHex(cipherText),
+  }
 }
 
 // ── AAD encoding ────────────────────────────────────────────────────
@@ -160,7 +155,7 @@ const encodeAAD = (fields: {
   nonce: number
   to: Address | null
   value: bigint
-  encryptionPubkey: Hex
+  encapsulatedKey: Hex
   encryptionNonce: Hex
   messageVersion: number
   recentBlockHash: Hex
@@ -173,7 +168,7 @@ const encodeAAD = (fields: {
     fields.nonce === 0 ? '0x' : toHex(fields.nonce),
     fields.to ?? '0x',
     fields.value === 0n ? '0x' : toHex(fields.value),
-    fields.encryptionPubkey,
+    fields.encapsulatedKey,
     fields.encryptionNonce === '0x00' || fields.encryptionNonce === '0x0'
       ? '0x'
       : fields.encryptionNonce,
@@ -217,7 +212,8 @@ export type SeismicSerializableTransaction = {
   gasPayment?: GasPayment
   to: Address | null
   value: bigint
-  encryptionPubkey: Hex
+  /** ML-KEM-768 ciphertext (1088 bytes) the TEE decapsulates. */
+  encapsulatedKey: Hex
   encryptionNonce: Hex
   messageVersion: number
   recentBlockHash: Hex
@@ -244,8 +240,8 @@ const isSeismicTransaction = (
   tx.to !== undefined &&
   tx.value !== undefined &&
   tx.data !== undefined &&
-  'encryptionPubkey' in tx &&
-  tx.encryptionPubkey !== undefined &&
+  'encapsulatedKey' in tx &&
+  tx.encapsulatedKey !== undefined &&
   'encryptionNonce' in tx &&
   tx.encryptionNonce !== undefined &&
   'messageVersion' in tx &&
@@ -269,7 +265,7 @@ const encodeSeismicTx = (
     gasPaymentRlp(normalizeGasPayment(tx.gasPayment)),
     tx.to ?? '0x',
     tx.value ? toHex(tx.value) : '0x',
-    tx.encryptionPubkey ?? '0x',
+    tx.encapsulatedKey ?? '0x',
     hexToBigInt(tx.encryptionNonce) === 0n
       ? '0x'
       : toHex(hexToBigInt(tx.encryptionNonce)),
@@ -282,9 +278,7 @@ const encodeSeismicTx = (
       auth.chainId ? toHex(auth.chainId) : '0x',
       auth.contractAddress,
       auth.nonce ? toHex(auth.nonce) : '0x',
-      auth.yParity ? toHex(auth.yParity) : '0x',
-      hexToBigInt(auth.r) ? toHex(hexToBigInt(auth.r)) : '0x',
-      hexToBigInt(auth.s) ? toHex(hexToBigInt(auth.s)) : '0x',
+      ...toYParitySignatureArray(auth),
     ]),
     ...toYParitySignatureArray(signature),
   ]
@@ -324,8 +318,6 @@ export type EncryptSeismicTxParams = {
   sender: Address
   /** RPC URL of the Seismic node */
   rpcUrl: string
-  /** Optional: your own encryption private key (ephemeral one generated if omitted) */
-  encryptionPrivateKey?: Hex
   /**
    * Optional: how many blocks until this tx expires.
    * Defaults to `DEFAULT_SEISMIC_BLOCKS_WINDOW`.
@@ -352,7 +344,8 @@ export type EncryptSeismicTxResult = {
  * `eth_sendRawTransaction`.
  *
  * This is a standalone function — it does NOT require a ShieldedWalletClient.
- * It only needs an RPC URL (to fetch the TEE pubkey and latest block).
+ * It only needs an RPC URL (to fetch the TEE's ML-KEM-768 encapsulation key
+ * and the latest block).
  *
  * Usage:
  * ```ts
@@ -374,28 +367,21 @@ export const encryptSeismicTx = async ({
   tx,
   sender,
   rpcUrl,
-  encryptionPrivateKey,
   blocksWindow = DEFAULT_SEISMIC_BLOCKS_WINDOW,
 }: EncryptSeismicTxParams): Promise<EncryptSeismicTxResult> => {
   const gasPayment = normalizeGasPayment(tx.gasPayment)
   const client = createPublicClient({ transport: http(rpcUrl) })
 
-  // 1. Fetch TEE pubkey and latest block in parallel
+  // 1. Fetch the TEE encapsulation key and latest block in parallel
   const [teeKeyRaw, latestBlock] = await Promise.all([
     client.request({ method: 'seismic_getTeePublicKey' as any }) as Promise<
       Hex | string
     >,
     client.getBlock({ blockTag: 'latest' }),
   ])
-  const teePubkey = (teeKeyRaw as string).startsWith('0x')
-    ? (teeKeyRaw as string).slice(2)
-    : (teeKeyRaw as string)
 
-  // 2. Derive encryption keys
-  const encPrivKey = encryptionPrivateKey ?? generatePrivateKey()
-  const aesKey = deriveRequestAesKey(encPrivKey, teePubkey)
-  const uncompressedPk = privateKeyToAccount(encPrivKey).publicKey
-  const encPubkey = compressPublicKey(uncompressedPk)
+  // 2. Encapsulate a fresh secret to the TEE and derive the AES key from it
+  const { aesKey, encapsulatedKey } = encapsulateRequestAesKey(teeKeyRaw)
 
   // 3. Build seismic-specific fields
   const encNonce = randomEncryptionNonce()
@@ -409,7 +395,7 @@ export const encryptSeismicTx = async ({
     nonce: tx.nonce,
     to: tx.to,
     value: tx.value ?? 0n,
-    encryptionPubkey: encPubkey,
+    encapsulatedKey,
     encryptionNonce: encNonce,
     messageVersion: 0,
     recentBlockHash,
@@ -429,7 +415,7 @@ export const encryptSeismicTx = async ({
     to: tx.to,
     value: tx.value ?? 0n,
     data: encryptedData,
-    encryptionPubkey: encPubkey,
+    encapsulatedKey,
     encryptionNonce: encNonce,
     messageVersion: 0 as const,
     recentBlockHash,

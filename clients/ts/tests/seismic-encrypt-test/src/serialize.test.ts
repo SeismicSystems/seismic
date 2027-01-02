@@ -31,8 +31,7 @@ function transaction(): SeismicSerializableTransaction {
     gas: 21_000n,
     to: '0x1111111111111111111111111111111111111111',
     value: 3n,
-    encryptionPubkey:
-      '0x028e76821eb4d77fd30223ca971c49738eb5b5b71eabe93f96b348fdce788ae5a0',
+    encapsulatedKey: `0x${'a5'.repeat(1088)}`,
     encryptionNonce: '0x0102030405060708090a0b0c',
     messageVersion: 0,
     recentBlockHash:
@@ -121,6 +120,17 @@ describe('standalone/viem fresh-chain serialization parity', () => {
       )
     })
   }
+
+  test('authorization tuple signatures preserve v parity in both SDKs', () => {
+    const tx = transaction()
+    const { yParity, ...auth } = tx.authorizationList![0]
+    expect(yParity).toBe(1)
+    const byV = { ...tx, authorizationList: [{ ...auth, v: 28n }] }
+    expect(serializeSeismicTx(byV)).toBe(serializeSeismicTx(tx))
+    expect(serializeSeismicTransaction({ ...byV, type: 'seismic' })).toBe(
+      serializeSeismicTx(tx)
+    )
+  })
 
   test('explicit yParity takes precedence over v', () => {
     const tx = transaction()
@@ -226,7 +236,7 @@ type Vector = {
     to?: Address | null
     value: Hex
     input: Hex
-    encryptionPubkey: string
+    encapsulatedKey: Hex
     encryptionNonce: Hex
     messageVersion: Hex
     recentBlockHash: Hex
@@ -267,7 +277,7 @@ describe('Rust/standalone gas-payment golden vectors', () => {
         to: tx.to ?? null,
         value: BigInt(tx.value),
         data: tx.input,
-        encryptionPubkey: `0x${tx.encryptionPubkey}`,
+        encapsulatedKey: tx.encapsulatedKey,
         encryptionNonce: toHex(BigInt(tx.encryptionNonce), { size: 12 }),
         messageVersion: Number(tx.messageVersion),
         recentBlockHash: tx.recentBlockHash,

@@ -5,13 +5,7 @@ import {
   sanvil,
 } from 'seismic-viem'
 import type { ShieldedPublicClient, ShieldedWalletClient } from 'seismic-viem'
-import type {
-  Account,
-  Chain,
-  Hex,
-  HttpTransport,
-  WebSocketTransport,
-} from 'viem'
+import type { Account, Chain, HttpTransport, WebSocketTransport } from 'viem'
 import { http, webSocket } from 'viem'
 
 /**
@@ -43,7 +37,6 @@ export type WsPublicClientArgs = {
 
 export type WalletClientArgs = PublicClientArgs & {
   account: Account
-  encryptionSk?: Hex
 }
 
 /** Shielded public client over HTTP, tuned for the target chain. */
@@ -73,7 +66,6 @@ export const httpWalletClient = ({
   chain,
   url,
   account,
-  encryptionSk,
 }: WalletClientArgs): Promise<
   ShieldedWalletClient<HttpTransport, Chain, Account>
 > =>
@@ -81,6 +73,5 @@ export const httpWalletClient = ({
     chain,
     transport: http(url),
     account,
-    encryptionSk,
     pollingInterval: pollingInterval(chain),
   })

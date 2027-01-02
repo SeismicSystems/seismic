@@ -16,18 +16,14 @@ type TestSeismicCallTypeDataArgs = {
   chain: Chain
   account: Account
   url: string
-  encryptionSk: Hex
-  encryptionPubkey: Hex
 }
 
 export const testSeismicCallTypedData = async ({
   chain,
   account,
   url,
-  encryptionSk,
-  encryptionPubkey,
 }: TestSeismicCallTypeDataArgs) => {
-  const client = await httpWalletClient({ chain, url, account, encryptionSk })
+  const client = await httpWalletClient({ chain, url, account })
 
   const nonce = await client.getTransactionCount({
     address: account.address,
@@ -72,13 +68,11 @@ export const testSeismicTxTypedData = async ({
   account,
   chain,
   url,
-  encryptionSk,
-  encryptionPubkey,
 }: TestSeismicCallTypeDataArgs) => {
   const recipientAddress = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8'
   const value = parseEther('1', 'wei')
 
-  const client = await httpWalletClient({ chain, url, account, encryptionSk })
+  const client = await httpWalletClient({ chain, url, account })
 
   const preTxBalance = await client.getNativeBalance({
     address: recipientAddress,
@@ -98,7 +92,7 @@ export const testSeismicTxTypedData = async ({
     to: recipientAddress,
     chainId: chain.id,
     type: 'legacy',
-    gas: 100_000n,
+    gas: 200_000n,
     value,
     nonce,
   }

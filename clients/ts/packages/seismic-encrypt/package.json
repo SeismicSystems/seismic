@@ -1,6 +1,6 @@
 {
   "name": "seismic-encrypt",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Standalone Seismic transaction encryption — no ShieldedWalletClient needed",
   "type": "module",
   "main": "./dist/_cjs/index.cjs",
@@ -32,8 +32,8 @@
   },
   "dependencies": {
     "@noble/hashes": "^1.7.0",
-    "@noble/curves": "^1.8.0",
-    "@noble/ciphers": "^1.2.0"
+    "@noble/ciphers": "^1.2.0",
+    "@noble/post-quantum": "0.7.1"
   },
   "peerDependencies": {
     "viem": "2.x"

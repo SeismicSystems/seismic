@@ -25,8 +25,9 @@ export const callPrecompile = async <P, R>({
   args: P
 }): Promise<R> => {
   const data = precompile.encodeParams(args)
-  // Leave room for execution even when the Prague calldata floor dominates.
-  const gas = seismicPoolGasMinimum(data) + precompile.gasCost(args)
+  // unsigned eth_call pays intrinsic/floor calldata gas (signatureGas = 0n) plus precompile cost
+  const gas =
+    seismicPoolGasMinimum(data, false, 0, 0n) + precompile.gasCost(args)
   const result = await client.call({
     data,
     gas,
