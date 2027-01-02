@@ -301,7 +301,7 @@ console.log("v:", signature.v);
 
 ## ML-DSA-65 Signature Verification
 
-The verifier at `0x70` accepts only ML-DSA-65. Its input is `public_key ‖ signature ‖ digest`.
+The verifier at `0x70` accepts only ML-DSA-65. Its input is `public_key ‖ signature ‖ digest`. The [Solidity built-in](../../../reference/precompiles/ml-dsa-65-verify.md) takes the same packed signature and digest. In Solidity, pass an expected signer address as the third argument to check the signer’s identity too.
 
 Each call costs 12,000 gas for verification. A transaction pays normal calldata gas for any input bytes it carries. A contract can reuse those bytes across calls. If the transaction itself is signed with ML-DSA-65, its own public key and signature add 84,176 gas once for relay and storage.
 
