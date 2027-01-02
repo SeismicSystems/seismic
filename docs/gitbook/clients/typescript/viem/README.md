@@ -13,6 +13,8 @@ Low-level TypeScript SDK for [Seismic](https://seismic.systems), built on [viem]
 npm install seismic-viem viem
 ```
 
+`parseSeismicSignedTransaction(raw)` verifies the transaction signature and returns its sender. For a pooled EIP-4844 transaction it reads the signed payload inside the network wrapper and checks the sidecar lengths. Nodes verify blob commitments and KZG proofs separately.
+
 ## Quick Example
 
 ```typescript
