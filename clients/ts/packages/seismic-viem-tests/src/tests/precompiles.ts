@@ -2,7 +2,7 @@ import { expect } from 'bun:test'
 import {
   AesKeyDomain,
   generateAesKey,
-  pqSigVerify,
+  mlDsa65Verify,
   privateKeyToPqAccount,
 } from 'seismic-viem'
 import { compressPublicKey } from 'seismic-viem'
@@ -114,18 +114,18 @@ export const testSecp256k1 = async ({ chain, url }: PublicClientConfig) => {
   expect(recoveredAddress).toBe(address)
 }
 
-export const testPqSigVerify = async ({ chain, url }: PublicClientConfig) => {
+export const testMlDsa65Verify = async ({ chain, url }: PublicClientConfig) => {
   const publicClient = httpPublicClient({ chain, url })
   const account = privateKeyToPqAccount(TEST_ACCOUNT_PRIVATE_KEY)
   const signature = await account.signMessage({ message: 'i signed this' })
   expect(
-    await pqSigVerify(publicClient, {
+    await mlDsa65Verify(publicClient, {
       signature,
       digest: hashMessage('i signed this'),
     })
   ).toBe(true)
   expect(
-    await pqSigVerify(publicClient, {
+    await mlDsa65Verify(publicClient, {
       signature,
       digest: hashMessage('i did not sign this'),
     })
