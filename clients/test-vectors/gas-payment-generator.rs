@@ -110,13 +110,14 @@ fn main() {
                     old_json.as_object_mut().unwrap().remove("gasPayment");
                     assert!(serde_json::from_value::<TxSeismic>(old_json).is_err());
                     let typed = tx.eip712_to_type_data();
-                    // Typed messages carry only the authorization-list hash, not its tuples.
-                    let mut hash_only_roundtrip = tx.clone();
-                    hash_only_roundtrip.authorization_list.clear();
-                    assert_eq!(
-                        TxSeismic::eip712_decode(&typed).unwrap(),
-                        hash_only_roundtrip
-                    );
+                    // Typed messages carry only the authorization-list hash, not its tuples, so
+                    // decoding cannot reconstruct a nonempty list: the rebuilt transaction would
+                    // not match the committed hash, and decoding refuses it.
+                    if tx.authorization_list.is_empty() {
+                        assert_eq!(TxSeismic::eip712_decode(&typed).unwrap(), tx);
+                    } else {
+                        assert!(TxSeismic::eip712_decode(&typed).is_err());
+                    }
                     if version == 2 {
                         // The EIP-712 digest is the signing hash of a typed-data transaction.
                         assert_eq!(typed.eip712_signing_hash().unwrap(), digest);

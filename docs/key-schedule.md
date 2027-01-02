@@ -99,7 +99,7 @@ key protects. Labels fall into four classes, from most to least frozen:
    consensus-agreed block, but can never make data derived under the old
    label reachable again. Treat these as frozen forever.
 2. **Consensus-replay-pinned** — `TxIo` and `RngPrecompile` (root-key layer),
-   and the `TxRequest`/`TxResponse` ECDH labels. Historical blocks embed
+   and the `TxRequest`/`TxResponse` labels. Historical blocks embed
    ciphertexts and RNG outputs produced under the old derivation; a node
    syncing from genesis re-executes them. Changing these on a live chain
    requires either a chain reset (new genesis) or a fork gate that selects
@@ -114,8 +114,8 @@ key protects. Labels fall into four classes, from most to least frozen:
 
 ## Adding a new key
 
-1. Pick the layer by IKM: root key → `KeyPurpose`; ECDH secret →
-   `AesKeyDomain`; anything else → document it here as a new layer.
+1. Pick the layer by IKM: root key → `KeyPurpose`; KEM or ECDH shared
+   secret → `AesKeyDomain`; anything else → document it here as a new layer.
 2. Add an enum variant with a fresh, versioned, self-describing label
    (`seismic/<context>/<algorithm>/v1`). Never reuse an existing label.
 3. Mirror the variant in the TS/Python registries only if clients

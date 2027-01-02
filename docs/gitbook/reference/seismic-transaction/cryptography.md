@@ -4,7 +4,11 @@ icon: key
 
 # Cryptography
 
-This page describes the cryptographic primitives and key material underlying Seismic transactions. It targets readers who want enough detail to audit, port, or build alternative implementations — the encryption scheme, KDF, AEAD, and AAD binding are all named explicitly.
+PQ nodes use ML-KEM-768 for transaction calldata. The client sends the encapsulation ciphertext in `encapsulatedKey`. See the [PQ encryption reference](../../clients/typescript/viem/encryption.md) for the request and response formats.
+
+## Earlier ECDH networks
+
+The sections below document the earlier transaction format used by ECDH clients.
 
 ## Network keys
 
