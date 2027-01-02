@@ -12,7 +12,7 @@
 //! Every founding box minted a candidate `root_key` at boot and the manifest
 //! pins one box's `tx_io_pk@0` (`founding_tx_io_pk`): that box keeps its
 //! candidate, and every other discards its own and fetches `root_key` from
-//! it via `getWrappedRootKey`. So a founding is the pinned box first, its
+//! it via `getWrappedRootKeyV2`. So a founding is the pinned box first, its
 //! harvest-style quote DCAP-verified again before anything is sent. Bootnode
 //! bootstrap is inherently two-stage on a greenfield cohort: a node's reth
 //! enode isn't known until reth is up, so there is nothing to hand the rest
