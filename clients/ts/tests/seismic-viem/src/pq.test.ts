@@ -1136,7 +1136,8 @@ test('ML-DSA-65 verification allows for the Prague calldata floor', async () => 
   const digest = bytesToHex(new Uint8Array(32).fill(1))
   await mlDsa65Verify(
     {
-      call: async ({ gas }) => {
+      call: async ({ gas, to }) => {
+        expect(to).toBe('0x0000000000000000000000000000000000000070')
         // All 5,293 bytes are nonzero. A smaller limit fails before verification.
         expect(gas).toBeGreaterThanOrEqual(21_000n + 40n * 5_293n)
         return { data: toHex(0n, { size: 32 }) }
