@@ -4,7 +4,7 @@ icon: microchip
 
 # Precompiled Contracts
 
-Seismic adds six precompiled contracts to the EVM, giving smart contracts access to cryptographic primitives that would be prohibitively expensive to implement in Solidity. All standard Ethereum precompiles (e.g. `ecrecover`, `sha256`) remain available at their usual addresses.
+Seismic adds precompiled contracts to the EVM, giving smart contracts access to cryptographic primitives that would be prohibitively expensive to implement in Solidity. All standard Ethereum precompiles (e.g. `ecrecover`, `sha256`) remain available at their usual addresses.
 
 Precompiles are called like regular contracts using `staticcall` or `call` to their fixed addresses. They execute native code rather than EVM bytecode, making them significantly cheaper and faster than equivalent Solidity implementations.
 
@@ -22,6 +22,7 @@ These are the precompiles Seismic adds:
 | AES-GCM Decrypt | [`0x67`](aes-gcm-decrypt.md) | Decrypt data with AES-256-GCM authenticated encryption |
 | HKDF            | [`0x68`](hkdf.md)          | Derive a 32-byte key from input key material           |
 | secp256k1 Sign  | [`0x69`](secp256k1-sign.md) | Sign a message hash with a secp256k1 private key       |
+| ML-DSA-65 Verify | [`0x70`](ml-dsa-65-verify.md) | Verify a post-quantum signature over a digest |
 
 ## Common pattern: Encrypted events
 

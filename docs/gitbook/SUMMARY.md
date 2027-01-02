@@ -264,6 +264,7 @@
   * [AES-GCM Decrypt](reference/precompiles/aes-gcm-decrypt.md)
   * [HKDF](reference/precompiles/hkdf.md)
   * [secp256k1 Sign](reference/precompiles/secp256k1-sign.md)
+  * [ML-DSA-65 Verify](reference/precompiles/ml-dsa-65-verify.md)
 * [Predeploys](reference/predeploys.md)
 * [Deterministic Deployments](reference/deterministic-deployments.md)
 * [Balance RPCs](reference/balance-rpcs.md)

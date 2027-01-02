@@ -45,6 +45,10 @@ Shielding user balances is done by changing the values of the `balanceOf` array 
 Seismic currently shields a lot more than just the bytes representing `stype` variables, so the above model is more granular than you technically need to be. However, this will soon stop being the case. You should not fit your contracts to this temporary discrepancy.
 {% endhint %}
 
+## Verifying ML-DSA-65 signatures
+
+On a PQ-enabled network, use [`ml_dsa_65_verify(signature, digest)`](../reference/precompiles/ml-dsa-65-verify.md) to check a signature from a Seismic ML-DSA-65 account. The helper returns a `bool`. Check the signer's address separately before granting access.
+
 ## Casting
 
 You can cast `stype` variables to their unshielded counterparts, and vice-versa. Only explicit casting is allowed- no implicit. Note that whenever you do this, observers can look at the trace to figure out either the initial (if going from not `stype` to `stype`) or final (if going from `stype` to not `stype`) value.
