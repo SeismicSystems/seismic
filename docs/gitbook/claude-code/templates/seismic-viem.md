@@ -23,7 +23,7 @@ Seismic is an EVM-compatible L1 with on-chain privacy. Nodes run inside TEEs (In
 - **Shielded types**: `suint256`, `saddress`, `sbool` — on-chain private state, only readable via signed reads
 - **TxSeismic (type 0x4A)**: Encrypts calldata before broadcast. The shielded wallet client handles this automatically.
 - **Signed reads**: `eth_call` zeroes `msg.sender` on Seismic. For view functions that check `msg.sender`, use `contract.read.*` from a shielded contract instance — it sends a signed read automatically.
-- **Encryption pubkeys**: 33-byte compressed secp256k1 public keys. The SDK fetches the TEE public key and derives a shared AES-GCM key via ECDH.
+- **Encryption keys**: ML-KEM-768. The SDK fetches the TEE's 1184-byte encapsulation key, encapsulates a fresh secret to it, sends the 1088-byte ciphertext as `encapsulatedKey`, and derives the shared AES-GCM key from the secret.
 - **Legacy gas**: Seismic transactions use `gas_price` + `gas_limit` (legacy style), NOT EIP-1559 (`maxFeePerGas`/`maxPriorityFeePerGas`).
 
 ## SDK: seismic-viem

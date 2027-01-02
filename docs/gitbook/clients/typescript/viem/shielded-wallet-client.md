@@ -5,7 +5,7 @@ icon: wallet
 
 # Shielded Wallet Client
 
-Full-featured client for Seismic that handles encryption, shielded writes, and signed reads. Extends viem's wallet client with an ECDH-derived AES encryption pipeline. On construction, it fetches the TEE public key from the node and derives a shared AES key for encrypting calldata.
+Full-featured client for Seismic that handles encryption, shielded writes, and signed reads. Extends viem's wallet client with an ML-KEM-derived AES encryption pipeline. On construction, it fetches the TEE's encapsulation key from the node, encapsulates a fresh shared secret to it, and derives a shared AES key for encrypting calldata.
 
 ## Import
 
@@ -19,12 +19,12 @@ import { createShieldedWalletClient } from "seismic-viem";
 const walletClient = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToAccount("0x..."),
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 ```
 
 {% hint style="info" %}
-`createShieldedWalletClient` is **async** -- it fetches the TEE public key from the node during construction and derives the AES encryption key. Always `await` the result.
+`createShieldedWalletClient` is **async** -- it fetches the TEE public key from the node during construction and derives the AES encryption key. Always `await` the result. Against a node that does not serve an ML-KEM-768 key it still resolves; see [Nodes without an ML-KEM-768 key](#nodes-without-an-ml-kem-768-key).
 {% endhint %}
 
 ### Parameters
@@ -33,8 +33,7 @@ const walletClient = await createShieldedWalletClient({
 | -------------- | ---------------------- | -------- | -------------------------------------------------------------------------------- |
 | `chain`        | `Chain`                | Yes      | Chain configuration (e.g., `seismicTestnet`)                                     |
 | `transport`    | `Transport`            | Yes      | viem transport (e.g., `http()`)                                                  |
-| `account`      | `Account`              | Yes      | viem account (from `privateKeyToAccount` or `custom`)                            |
-| `encryptionSk` | `Hex`                  | No       | Custom encryption private key. If not provided, generates a random secp256k1 key |
+| `account`      | `Account`              | Yes      | Account for signing — post-quantum accounts (`privateKeyToPqAccount`, `mnemonicToPqAccount`, `toPqAccount`) are recommended; standard viem ECDSA accounts (`privateKeyToAccount`, `mnemonicToAccount`, JSON-RPC wallets like MetaMask/Ledger/Privy) are also supported |
 | `publicClient` | `ShieldedPublicClient` | No       | Reuse an existing `ShieldedPublicClient` instead of creating a new one           |
 
 ### Return Type
@@ -46,15 +45,14 @@ A viem `Client` extended with `PublicActions`, `WalletActions`, `EncryptionActio
 ## Usage
 
 ```typescript
-import { createShieldedWalletClient } from "seismic-viem";
+import { createShieldedWalletClient, privateKeyToPqAccount } from "seismic-viem";
 import { seismicTestnet } from "seismic-viem";
 import { http } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
 
 const walletClient = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToAccount("0x..."),
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 
 // Smart write -- auto-detects shielded params in the ABI
@@ -76,15 +74,101 @@ const balance = await walletClient.readContract({
 });
 ```
 
+## Account Types: Post-Quantum (Recommended) & ECDSA
+
+`createShieldedWalletClient` always encrypts Seismic `0x4A` calldata with **ML-KEM-768** regardless of which signature scheme your account uses.
+
+| Feature | Post-Quantum (`privateKeyToPqAccount` / `mnemonicToPqAccount`) — **Recommended** | Classical ECDSA (`privateKeyToAccount`, MetaMask, Ledger, Privy, Foundry) |
+| --- | --- | --- |
+| Signature scheme | ML-DSA-65 (FIPS 204), wire tail `[0x01, publicKey, signature]` | secp256k1 ECDSA, standard Ethereum `(v / yParity, r, s)` |
+| Supported tx types | EIP-2930 (`0x01`), EIP-1559 (`0x02`), Seismic (`0x4A`, no authorization lists) | Legacy (`0x00`), EIP-2930 (`0x01`), EIP-1559 (`0x02`), EIP-4844 (`0x03`), EIP-7702 (`0x04`), Seismic (`0x4A`) |
+| Calldata encryption (`0x4A`) | ML-KEM-768 + AES-GCM | ML-KEM-768 + AES-GCM |
+| Extra signature gas | `TX_SIGNATURE_GAS` (`84,176` gas) | `0` gas |
+| Detection helper | `isPqAccount(account) === true` | `isPqAccount(account) === false` |
+
+Use `privateKeyToPqAccount` or `mnemonicToPqAccount` for new apps and post-quantum security (see [Post-quantum account seeds](#post-quantum-account-seeds) for what to pass). Existing Ethereum wallets and tooling work out of the box with standard viem ECDSA accounts:
+
+```typescript
+import { http } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { createShieldedWalletClient, seismicTestnet } from "seismic-viem";
+
+// ECDSA compatibility example (still uses ML-KEM-768 calldata encryption on 0x4A txs)
+const ecdsaClient = await createShieldedWalletClient({
+  chain: seismicTestnet,
+  transport: http(),
+  account: privateKeyToAccount("0x..."),
+});
+```
+
+### Post-quantum account seeds
+
+`privateKeyToPqAccount(seed)` takes a **32-byte seed** from which the ML-DSA-65 key pair is generated. Despite the function's name, it is not an Ethereum private key:
+
+- **Generate a fresh seed.** Use 32 bytes from a cryptographically secure random source, or derive one from a mnemonic with `mnemonicToPqAccount`. Store it like any private key.
+- **Never pass a key that has been used for ECDSA.** A seed that is also the private key of a published secp256k1 public key has no post-quantum security: whoever recovers that ECDSA private key from its public key also holds the ML-DSA seed.
+- **The address is different.** A post-quantum account's address is `keccak256(ml_dsa_public_key)[12..]`. Passing the private key of an existing Ethereum account does not give you that account: you get a new, unfunded address.
+
+```typescript
+import { privateKeyToPqAccount } from "seismic-viem";
+import { bytesToHex } from "viem";
+
+const seed = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+const account = privateKeyToPqAccount(seed);
+```
+
+`mnemonicToPqAccount(mnemonic, { addressIndex })` derives the seed from a BIP-39 mnemonic: the mnemonic is expanded to the BIP-39 seed, and the BIP-32 private key at `m/44'/5124'/0'/0'/i'` (`i` is `addressIndex`, default `0`; every level is hardened) is used as the ML-DSA-65 seed. This path differs from Ethereum's `m/44'/60'/0'/0/i`, so the same mnemonic gives a different address than `mnemonicToAccount`. `pqHdPath(i)` returns the path.
+
+```typescript
+import { mnemonicToPqAccount } from "seismic-viem";
+
+const first = mnemonicToPqAccount("your twelve or twenty-four word mnemonic");
+const second = mnemonicToPqAccount("your twelve or twenty-four word mnemonic", {
+  addressIndex: 1,
+});
+```
+
 ## Initialization Lifecycle
 
 When you call `createShieldedWalletClient()`, the following steps happen:
 
 1. **Creates a `ShieldedPublicClient`** (or reuses the one provided via `publicClient`)
-2. **Fetches the TEE public key** from the node via `seismic_getTeePublicKey` RPC
-3. **Generates an ephemeral secp256k1 keypair** (or uses the provided `encryptionSk`)
-4. **Derives an AES-256 key** via ECDH between the client's private key and the TEE's public key
+2. **Fetches the TEE's ML-KEM-768 encapsulation key** from the node via `seismic_getTeePublicKey` RPC
+3. **Encapsulates a fresh shared secret** to that key, producing the ciphertext sent as `encapsulatedKey` (once per wallet client)
+4. **Derives an AES-256 key** from the shared secret
 5. **Composes all action layers** (`PublicActions`, `WalletActions`, `EncryptionActions`, `ShieldedPublicActions`, `ShieldedWalletActions`, `DepositContractPublicActions`, `DepositContractWalletActions`, `SRC20WalletActions`) onto a single viem client
+
+### Nodes without an ML-KEM-768 key
+
+If the TEE key cannot be fetched (the node is unreachable or does not answer `seismic_getTeePublicKey`), `createShieldedWalletClient()` rejects.
+
+If the node answers with a key that is not an ML-KEM-768 encapsulation key -- a node that predates ML-KEM serves a 33-byte secp256k1 key -- the client is still created, without an encryption context:
+
+- **Transparent operations work.** `sendTransaction`, `twriteContract`, `treadContract`, `deployContract`, and `writeContract` / `readContract` calls that route transparently need no encryption. An ECDSA account can keep using such a node for them.
+- **Everything that needs encryption throws `EncryptionUnavailableError`** (`node is not ML-KEM-768 enabled (got 33-byte TEE key, expected 1184)`) when it is used: shielded writes, signed reads, `getEncryption()`, `getEncapsulatedKey()`, `encrypt()` and `decrypt()`. Nothing is sent before the error.
+- **There is no fallback to ECDH.** The SDK only ever encrypts calldata with ML-KEM-768.
+- **Transparent sends estimate gas unsigned.** With an encryption context, a local account estimates a transparent send through a signed, encrypted simulation, so the node sees the real sender and value. Without one the SDK uses a standard unsigned `eth_estimateGas`, as it does for JSON-RPC accounts. Seismic nodes ignore `from` and `value` there, so pass `gas` explicitly for payable or sender-dependent calls.
+
+Use `isEncryptionAvailable(client)` to check up front:
+
+```typescript
+import {
+  EncryptionUnavailableError,
+  isEncryptionAvailable,
+} from "seismic-viem";
+
+if (!isEncryptionAvailable(walletClient)) {
+  // transparent operations only
+}
+
+try {
+  await walletClient.swriteContract({ address, abi, functionName, args });
+} catch (err) {
+  if (err instanceof EncryptionUnavailableError) {
+    // the node does not serve an ML-KEM-768 key
+  }
+}
+```
 
 ## Actions
 
@@ -107,7 +191,7 @@ When you call `createShieldedWalletClient()`, the following steps happen:
 | Action                          | Description                                                                     |
 | ------------------------------- | ------------------------------------------------------------------------------- |
 | `getEncryption()`               | Returns the AES encryption key used for shielded operations                     |
-| `getEncryptionPublicKey()`      | Returns the client's encryption public key (the ephemeral secp256k1 public key) |
+| `getEncapsulatedKey()`          | Returns the client's ML-KEM ciphertext (the `encapsulatedKey` tx field)         |
 | `encrypt(plaintext, metadata)`  | Manual AES-GCM encryption using the derived key                                 |
 | `decrypt(ciphertext, metadata)` | Manual AES-GCM decryption using the derived key                                 |
 
@@ -133,15 +217,14 @@ Use [`getNativeBalance()`](shielded-public-client.md#native-balance) for actual 
 ### Shielded Write
 
 ```typescript
-import { createShieldedWalletClient } from "seismic-viem";
+import { createShieldedWalletClient, privateKeyToPqAccount } from "seismic-viem";
 import { seismicTestnet } from "seismic-viem";
 import { http } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
 
 const walletClient = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToAccount("0x..."),
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 
 // Shielded write: calldata is encrypted before submission
@@ -185,10 +268,10 @@ console.log("Total supply:", totalSupply);
 import {
   createShieldedPublicClient,
   createShieldedWalletClient,
+  privateKeyToPqAccount,
 } from "seismic-viem";
 import { seismicTestnet } from "seismic-viem";
 import { http } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
 
 // Create a shared public client
 const publicClient = createShieldedPublicClient({
@@ -200,14 +283,14 @@ const publicClient = createShieldedPublicClient({
 const walletClient1 = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToAccount("0xPrivateKey1"),
+  account: privateKeyToPqAccount("0xSeed1"),
   publicClient,
 });
 
 const walletClient2 = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToAccount("0xPrivateKey2"),
+  account: privateKeyToPqAccount("0xSeed2"),
   publicClient,
 });
 ```
@@ -229,19 +312,18 @@ console.log("Shielded tx:", debugResult.shieldedTx);
 console.log("Tx hash:", debugResult.txHash);
 ```
 
-### Custom Encryption Key
+### Encryption Details
 
 ```typescript
 const walletClient = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToAccount("0x..."),
-  encryptionSk: "0xCustomEncryptionPrivateKey",
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 
 // Access encryption details
 const aesKey = walletClient.getEncryption();
-const encPubKey = walletClient.getEncryptionPublicKey();
+const encapsulatedKey = walletClient.getEncapsulatedKey();
 ```
 
 ## `getEncryption()` Standalone Function
@@ -251,18 +333,17 @@ The encryption derivation logic is also available as a standalone function, sepa
 ```typescript
 import { getEncryption } from "seismic-viem";
 
-const encryption = getEncryption(teePublicKey, clientPrivateKey);
-// encryption.aesKey         -- the derived AES-256 key
-// encryption.encryptionPrivateKey  -- the client's secp256k1 private key
-// encryption.encryptionPublicKey   -- the client's secp256k1 public key
+const encryption = getEncryption(teePublicKey);
+// encryption.aesKey           -- the derived AES-256 key
+// encryption.responseAesKey   -- the AES-256 key for signed-read responses
+// encryption.encapsulatedKey  -- the ML-KEM ciphertext sent to the TEE
 ```
 
-| Parameter   | Type  | Required | Description                                                              |
-| ----------- | ----- | -------- | ------------------------------------------------------------------------ |
-| `networkPk` | `Hex` | Yes      | The TEE's secp256k1 public key                                           |
-| `clientSk`  | `Hex` | No       | Client's encryption private key. If not provided, generates a random one |
+| Parameter   | Type  | Required | Description                            |
+| ----------- | ----- | -------- | -------------------------------------- |
+| `networkPk` | `Hex` | Yes      | The TEE's ML-KEM-768 encapsulation key |
 
-Returns `{ aesKey: Hex, encryptionPrivateKey: Hex, encryptionPublicKey: Hex }`.
+Returns `{ aesKey: Hex, responseAesKey: Hex, encapsulatedKey: Hex }`. Each call encapsulates a fresh secret, so the result is randomized.
 
 This is useful when you need the encryption key material without constructing a full wallet client -- for example, to manually encrypt or decrypt data outside of the client's lifecycle.
 

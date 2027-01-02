@@ -19,13 +19,15 @@ npm install seismic-viem viem
 
 ```typescript
 import { http } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
-import { createShieldedWalletClient, seismicTestnet } from "seismic-viem";
+import { createShieldedWalletClient, privateKeyToPqAccount, seismicTestnet } from "seismic-viem";
 
+// Post-quantum (ML-DSA-65) accounts are recommended by default.
+// Standard viem ECDSA accounts (privateKeyToAccount, MetaMask, Ledger, Privy, Foundry) are also supported.
 const client = await createShieldedWalletClient({
   chain: seismicTestnet,
   transport: http(),
-  account: privateKeyToAccount("0x..."),
+  // A fresh 32-byte seed, never a key that was used for ECDSA.
+  account: privateKeyToPqAccount("0xYour32ByteSeed"),
 });
 
 // Smart write — auto-detects shielded params, encrypts only when needed
@@ -45,6 +47,10 @@ const balance = await client.readContract({
 });
 ```
 
+{% hint style="warning" %}
+The argument of `privateKeyToPqAccount` is a new 32-byte seed, not an existing Ethereum private key. See [Post-quantum account seeds](shielded-wallet-client.md#post-quantum-account-seeds).
+{% endhint %}
+
 ## Architecture
 
 ```
@@ -61,7 +67,7 @@ seismic-viem
 │   ├── sanvil                       — local dev (chain ID 31337)
 │   └── createSeismicDevnet          — custom chain factory
 ├── Encryption
-│   ├── getEncryption                — ECDH key exchange → AES key
+│   ├── getEncryption                — ML-KEM encapsulation → AES key
 │   └── AesGcmCrypto                 — encrypt/decrypt calldata
 └── Precompiles
     ├── rng                          — random number generation
@@ -100,19 +106,20 @@ seismic-viem
 | Section                 | Description                                                     |
 | ----------------------- | --------------------------------------------------------------- |
 | **[Chains](chains.md)** | `seismicTestnet`, `sanvil`, `createSeismicDevnet` chain configs |
-| **Encryption**          | ECDH key exchange, AES-GCM calldata encryption                  |
+| **Encryption**          | ML-KEM key encapsulation, AES-GCM calldata encryption           |
 | **Precompiles**         | RNG, ECDH, AES-GCM, HKDF, secp256k1 signing precompile bindings |
 
 ## Features
 
-- **Shielded Transactions** -- Encrypt calldata with TEE public key via AES-GCM before sending
+- **Shielded Transactions** -- Encrypt calldata with the TEE's ML-KEM-768 encapsulation key and AES-GCM before sending (applies to both post-quantum and ECDSA accounts)
+- **Post-Quantum Default with ECDSA Compatibility** -- Recommended ML-DSA-65 accounts (`privateKeyToPqAccount`, `mnemonicToPqAccount`) alongside full compatibility with existing Ethereum ECDSA wallets (MetaMask, Ledger, Privy, Foundry, viem `privateKeyToAccount`)
 - **Signed Reads** -- Prove identity in `eth_call` with signed read requests
 - **Two Client Types** -- `createShieldedPublicClient` (read-only) and `createShieldedWalletClient` (full capabilities)
 - **Smart Routing** -- `.read` and `.write` auto-detect shielded parameters and route to the correct path
 - **Contract Abstraction** -- `getShieldedContract` provides `.read`, `.write` (smart), `.sread`, `.swrite` (force shielded), `.tread`, `.twrite` (force transparent), and `.dwrite` methods
 - **Automatic Encryption Pipeline** -- Calldata encryption handled transparently in the client layer
 - **Type 0x4A Transactions** -- Native support for Seismic transaction type with custom chain formatters
-- **Precompile Bindings** -- TypeScript wrappers for all Seismic precompiles (RNG, ECDH, AES-GCM, HKDF, secp256k1)
+- **Precompile Bindings** -- TypeScript wrappers for all Seismic precompiles (RNG, ECDH, AES-GCM, HKDF, secp256k1, ML-DSA-65 verification)
 - **Chain Configs** -- Pre-configured chain definitions for testnet, local dev, and custom devnets
 - **Full viem Compatibility** -- All standard viem client methods work unchanged
 
