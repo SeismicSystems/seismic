@@ -210,12 +210,12 @@ export {
 } from '@sviem/precompiles/secp256k1.ts'
 export type { Secp256K1SigParams } from '@sviem/precompiles/secp256k1.ts'
 export {
-  PQ_SIG_VERIFY_ADDRESS,
-  PQ_SIG_VERIFY_GAS,
-  pqSigVerify,
-  pqSigVerifyPrecompile,
-} from '@sviem/precompiles/pqSigVerify.ts'
-export type { PqSigVerifyParams } from '@sviem/precompiles/pqSigVerify.ts'
+  ML_DSA_65_VERIFY_ADDRESS,
+  ML_DSA_65_VERIFY_GAS,
+  mlDsa65Verify,
+  mlDsa65VerifyPrecompile,
+} from '@sviem/precompiles/mlDsa65Verify.ts'
+export type { MlDsa65VerifyParams } from '@sviem/precompiles/mlDsa65Verify.ts'
 
 export type { CallClient, Precompile } from '@sviem/precompiles/precompile.ts'
 export { DEPOSIT_CONTRACT_ADDRESS } from '@sviem/extensions/depositContract.ts'
