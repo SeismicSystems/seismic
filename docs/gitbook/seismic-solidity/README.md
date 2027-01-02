@@ -47,7 +47,7 @@ Seismic currently shields a lot more than just the bytes representing `stype` va
 
 ## Verifying ML-DSA-65 signatures
 
-On a PQ-enabled network, use [`ml_dsa_65_verify(signature, digest)`](../reference/precompiles/ml-dsa-65-verify.md) to check a signature from a Seismic ML-DSA-65 account. The helper returns a `bool`. Check the signer's address separately before granting access.
+On a PQ-enabled network, [`ml_dsa_65_verify(signature, digest, expectedSigner)`](../reference/precompiles/ml-dsa-65-verify.md) checks that the expected account signed a digest. Omit the address to check only the signature against its embedded key.
 
 ## Casting
 
