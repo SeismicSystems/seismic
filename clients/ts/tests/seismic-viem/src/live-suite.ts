@@ -62,7 +62,7 @@ import {
   testEcdh,
   testHkdfHex,
   testHkdfString,
-  testPqSigVerify,
+  testMlDsa65Verify,
   testRng,
   testRngWithPers,
   testSecp256k1,
@@ -679,8 +679,8 @@ export const NODE_TESTS: NodeTest[] = [
 export const PQ_NODE_TESTS: NodeTest[] = [
   {
     group: 'Seismic Precompiles',
-    name: 'PQ signature verify',
-    run: testPqSigVerify,
+    name: 'ML-DSA-65 verification',
+    run: testMlDsa65Verify,
   },
 ]
 
