@@ -17,7 +17,7 @@ import {
   aesGcmDecrypt,
   hdfk,
   secp256k1Sig,
-  pqSigVerify,
+  mlDsa65Verify,
 } from "seismic-viem";
 ```
 
@@ -31,7 +31,7 @@ import {
 | `aesGcmDecrypt` | `0x...0067` | AES-GCM decryption       | `aesKey`, `nonce`, `ciphertext` | `string` (plaintext)  |
 | `hdfk`          | `0x...0068` | HKDF key derivation      | `ikm`                           | `Hex` (derived key)   |
 | `secp256k1Sig`  | `0x...0069` | secp256k1 signing        | `sk`, `message`                 | `Signature`           |
-| `pqSigVerify`   | `0x...006b` | ML-DSA-65 verification   | `signature`, `digest`           | `boolean`             |
+| `mlDsa65Verify`   | `0x...006b` | ML-DSA-65 verification   | `signature`, `digest`           | `boolean`             |
 
 {% hint style="info" %}
 Precompile calls execute within the TEE, ensuring cryptographic operations are performed in a secure environment. The inputs and outputs are transmitted over the encrypted channel established during client construction.
@@ -299,16 +299,18 @@ console.log("v:", signature.v);
 
 ---
 
-## Post-Quantum Signature Verification
+## ML-DSA-65 Signature Verification
 
-Verifies an ML-DSA-65 signature from a post-quantum account. The precompile input is `public_key ‖ signature ‖ digest` and the call costs 12,000 gas.
+The verifier at `0x6B` accepts only ML-DSA-65. Its input is `public_key ‖ signature ‖ digest`.
+
+Each call costs 12,000 gas for verification. A transaction pays normal calldata gas for any input bytes it carries. A contract can reuse those bytes across calls. If the transaction itself is signed with ML-DSA-65, its own public key and signature add 84,176 gas once for relay and storage.
 
 ### Standalone Function
 
 ```typescript
-import { pqSigVerify } from "seismic-viem";
+import { mlDsa65Verify } from "seismic-viem";
 
-const valid = await pqSigVerify(client, {
+const valid = await mlDsa65Verify(client, {
   signature: "0x...", // public_key ‖ signature
   digest: "0x...", // 32-byte signed digest
 });
@@ -320,24 +322,24 @@ console.log("Valid:", valid);
 
 | Parameter   | Type  | Required | Description                                                                                     |
 | ----------- | ----- | -------- | ----------------------------------------------------------------------------------------------- |
-| `signature` | `Hex` | Yes      | `public_key ‖ signature`, as returned by a post-quantum account's `signMessage`/`signTypedData` |
+| `signature` | `Hex` | Yes      | `public_key ‖ signature`, as returned by an ML-DSA-65 account's `signMessage`/`signTypedData` |
 | `digest`    | `Hex` | Yes      | The signed 32-byte digest                                                                       |
 
 ### Returns
 
-`boolean` -- `true` if the signature is valid. Malformed input lengths return `false` (the precompile returns a zero word at the same flat 12,000 gas; it does not revert).
+Returns `true` for a valid signature. An invalid signature or malformed input length returns `false` for the same gas cost.
 
 ### Example
 
 ```typescript
-import { pqSigVerify, privateKeyToPqAccount } from "seismic-viem";
+import { mlDsa65Verify, privateKeyToPqAccount } from "seismic-viem";
 import { hashMessage } from "viem";
 
 const account = privateKeyToPqAccount("0xYour32ByteSeed");
 const message = "sign this message";
 const signature = await account.signMessage({ message });
 
-const valid = await pqSigVerify(client, {
+const valid = await mlDsa65Verify(client, {
   signature,
   digest: hashMessage(message),
 });
@@ -349,7 +351,7 @@ console.log("Valid:", valid); // true
 
 ## Using Precompiles via Client
 
-All precompiles except `pqSigVerify` are available as methods directly on `ShieldedPublicClient` and `ShieldedWalletClient`, so you can call them without importing the standalone functions.
+All precompiles except `mlDsa65Verify` are available as methods directly on `ShieldedPublicClient` and `ShieldedWalletClient`, so you can call them without importing the standalone functions.
 
 | Client Method                       | Standalone Function             | Description              |
 | ----------------------------------- | ------------------------------- | ------------------------ |
@@ -412,7 +414,7 @@ Each precompile is defined as a `Precompile<P, R>` object with a standard interf
 | `aesGcmDecryptPrecompile` | `Precompile<AesGcmDecryptionParams, string>` |
 | `hdfkPrecompile`          | `Precompile<Hex, Hex>`                       |
 | `secp256k1SigPrecompile`  | `Precompile<Secp256K1SigParams, Signature>`  |
-| `pqSigVerifyPrecompile`   | `Precompile<PqSigVerifyParams, boolean>`     |
+| `mlDsa65VerifyPrecompile`   | `Precompile<MlDsa65VerifyParams, boolean>`     |
 
 The `CallClient` type accepts any client with a `.call()` method, so both `ShieldedPublicClient` and `ShieldedWalletClient` work with `callPrecompile`.
 

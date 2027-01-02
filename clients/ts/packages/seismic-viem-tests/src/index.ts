@@ -49,7 +49,7 @@ export {
   testEcdh,
   testHkdfHex,
   testHkdfString,
-  testPqSigVerify,
+  testMlDsa65Verify,
   testRng,
   testRngWithPers,
   testSecp256k1,
