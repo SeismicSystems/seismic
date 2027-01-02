@@ -31,6 +31,7 @@ import {
   txKem,
   txSignatureScheme,
 } from '@sviem/crypto/pq.ts'
+import { mlDsa65Verify } from '@sviem/precompiles/mlDsa65Verify.ts'
 import {
   appendPqSignature,
   parsePqSignedTransaction,
@@ -528,4 +529,21 @@ describe('Dual parser (parseSeismicSignedTransaction) with ECDSA', () => {
       'Post-quantum signature not supported'
     )
   })
+})
+
+test('ML-DSA-65 verification allows for the Prague calldata floor', async () => {
+  const signature = bytesToHex(
+    new Uint8Array(TX_PUBLIC_KEY_LENGTH + TX_SIGNATURE_LENGTH).fill(1)
+  )
+  const digest = bytesToHex(new Uint8Array(32).fill(1))
+  await mlDsa65Verify(
+    {
+      call: async ({ gas }) => {
+        // All 5,293 bytes are nonzero. A smaller limit fails before verification.
+        expect(gas).toBeGreaterThanOrEqual(21_000n + 40n * 5_293n)
+        return { data: toHex(0n, { size: 32 }) }
+      },
+    },
+    { signature, digest }
+  )
 })
