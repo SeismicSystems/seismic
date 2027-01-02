@@ -77,7 +77,7 @@ bun run viem:test         # connects to http://127.0.0.1:8545 by default
 **Suites.** The live tests are written once, in `tests/seismic-viem/src/live-suite.ts`, and run per signing method by two files:
 
 - `live-classic.test.ts` — every classic (secp256k1 ECDSA) signing method: a private key, the test mnemonic, an external signer (`toAccount`) and a node-managed JSON-RPC account. It also holds the `No signer` tests (precompiles, WebSocket, pure helpers).
-- `live-pq.test.ts` — every post-quantum (ML-DSA-65) signing method: a seed (`privateKeyToPqAccount`), the test mnemonic (`mnemonicToPqAccount`), an external signer (`toPqAccount`) and a node-managed JSON-RPC account. These methods also run the tests only an ML-DSA-65 transaction can show (the `includePqSignatures` lookups). The file also holds the post-quantum node features (the `0x6B` precompile).
+- `live-pq.test.ts` — every post-quantum (ML-DSA-65) signing method: a seed (`privateKeyToPqAccount`), the test mnemonic (`mnemonicToPqAccount`), an external signer (`toPqAccount`) and a node-managed JSON-RPC account. These methods also run the tests only an ML-DSA-65 transaction can show (the `includePqSignatures` lookups). The file also holds the post-quantum node features (the `0x70` precompile).
 
 Under each signing method the tests are split by what they need from the node: `transparent` (no encrypted calldata) and `shielded (needs ML-KEM)` (shielded writes, signed reads, signed gas estimates). Every local signing method runs the complete body for its scheme. JSON-RPC accounts run the wallet actions that request node-side signing. The `test-sreth` CI matrix runs the two files on separate nodes within the ten-minute job limit.
 
