@@ -31,7 +31,7 @@ import {
 | `aesGcmDecrypt` | `0x...0067` | AES-GCM decryption       | `aesKey`, `nonce`, `ciphertext` | `string` (plaintext)  |
 | `hdfk`          | `0x...0068` | HKDF key derivation      | `ikm`                           | `Hex` (derived key)   |
 | `secp256k1Sig`  | `0x...0069` | secp256k1 signing        | `sk`, `message`                 | `Signature`           |
-| `mlDsa65Verify`   | `0x...006b` | ML-DSA-65 verification   | `signature`, `digest`           | `boolean`             |
+| `mlDsa65Verify`   | `0x...0070` | ML-DSA-65 verification   | `signature`, `digest`           | `boolean`             |
 
 {% hint style="info" %}
 Precompile calls execute within the TEE, ensuring cryptographic operations are performed in a secure environment. The inputs and outputs are transmitted over the encrypted channel established during client construction.
@@ -301,7 +301,7 @@ console.log("v:", signature.v);
 
 ## ML-DSA-65 Signature Verification
 
-The verifier at `0x6B` accepts only ML-DSA-65. Its input is `public_key ‖ signature ‖ digest`.
+The verifier at `0x70` accepts only ML-DSA-65. Its input is `public_key ‖ signature ‖ digest`.
 
 Each call costs 12,000 gas for verification. A transaction pays normal calldata gas for any input bytes it carries. A contract can reuse those bytes across calls. If the transaction itself is signed with ML-DSA-65, its own public key and signature add 84,176 gas once for relay and storage.
 
